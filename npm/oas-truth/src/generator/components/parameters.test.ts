@@ -261,3 +261,65 @@ describe("an inline discriminator takes its members' own values (#109)", () => {
     expect(code).not.toContain('"ComparisonFilter"')
   })
 })
+
+describe('a parameter given by content (#158)', () => {
+  it('declares the schema of its media type, its text read as JSON', () => {
+    const components = {
+      parameters: {
+        Filter: {
+          name: 'filter',
+          in: 'query',
+          content: {
+            'application/json': {
+              schema: { type: 'object', properties: { a: { type: 'integer' } } },
+            },
+          },
+        },
+      },
+    } as unknown as Components
+    const code = makeParametersDeclarations(components, zod)[0]?.code ?? ''
+    expect(code.startsWith('export const FilterParamsSchema=')).toBe(true)
+    expect(code).toContain('JSON.parse')
+  })
+
+  it('declares nothing for content with no schema', () => {
+    const components = {
+      parameters: { Filter: { name: 'filter', in: 'query', content: { 'application/json': {} } } },
+    } as unknown as Components
+    expect(makeParametersDeclarations(components, zod)).toStrictEqual([])
+  })
+})
+
+describe('a parameter given by content (#158 second review)', () => {
+  it('leaves it undeclared for an adapter that cannot parse it', () => {
+    const components = {
+      parameters: {
+        F: {
+          name: 'f',
+          in: 'query',
+          content: { 'application/json': { schema: { type: 'object' } } },
+        },
+      },
+    } as unknown as Components
+    expect(makeParametersDeclarations(components, makeAdapter('typebox'))).toStrictEqual([])
+  })
+
+  it('does not read style or explode, which do not apply to it', () => {
+    const base = {
+      name: 'f',
+      in: 'query',
+      content: { 'application/json': { schema: { type: 'array', items: { type: 'string' } } } },
+    }
+    const plain = makeParametersDeclarations(
+      { parameters: { F: base } } as unknown as Components,
+      zod,
+    )[0]?.code
+    const styled = makeParametersDeclarations(
+      {
+        parameters: { F: { ...base, style: 'pipeDelimited', explode: false } },
+      } as unknown as Components,
+      zod,
+    )[0]?.code
+    expect(styled).toBe(plain)
+  })
+})

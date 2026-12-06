@@ -1,5 +1,5 @@
 import type { ComponentAdapter } from '../../adapter/index.js'
-import { pinInlineDiscriminatorValues } from '../../helper/discriminator.js'
+import { prepareInlineSchema, schemaIdentifiersOf } from '../../helper/discriminator.js'
 import type { Components } from '../../openapi/index.js'
 import { declarationFileName, isRecord, toIdentifierPascalCase } from '../../utils/index.js'
 import type { ComponentCodeOptions } from './declaration.js'
@@ -12,12 +12,17 @@ export function makeMediaTypesDeclarations(
 ) {
   const { mediaTypes } = components
   if (!mediaTypes) return []
+  const identifiers =
+    options?.identifiers ??
+    (components.schemas === undefined ? undefined : schemaIdentifiersOf(components.schemas))
   return Object.entries(mediaTypes).flatMap(([name, media]) => {
     if ('$ref' in media && media.$ref) return []
     if (!('schema' in media) || !isRecord(media.schema)) return []
     const ident = toIdentifierPascalCase(name)
     const varName = `${ident}MediaTypeSchema`
-    const raw = adapter.toExpression(pinInlineDiscriminatorValues(media.schema, components.schemas))
+    const raw = adapter.toExpression(
+      prepareInlineSchema(media.schema, components.schemas, identifiers),
+    )
     const expr = adapter.wrapSchema ? adapter.wrapSchema(raw, 'media-type') : raw
     const typeExport =
       options?.exportTypes === true ? `\n\n${adapter.renderTypeInfer(varName)}` : ''

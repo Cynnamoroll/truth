@@ -1,7 +1,7 @@
 import type { ComponentAdapter, SchemaSlot } from '../adapter/index.js'
 import type { Schema } from '../openapi/index.js'
 import { isRecord, makeSchemaVarName } from '../utils/index.js'
-import { pinInlineDiscriminatorValues } from './discriminator.js'
+import { prepareInlineSchema, schemaIdentifiersOf } from './discriminator.js'
 
 function isInlineSchema(value: unknown): value is Schema {
   if (!isRecord(value)) return false
@@ -41,7 +41,17 @@ export function makeSchemaReplacements(
   adapter: ComponentAdapter,
   options?: SchemaReplacementsOptions,
 ) {
-  return new Map(makeEntries(value, adapter, new Set(), [], options))
+  // A `$ref` slot and a nested `$ref` read one collision map: the caller's, or the one
+  // `components.schemas` declarations are named by.
+  const identifiers =
+    options?.identifiers ??
+    (options?.schemas === undefined ? undefined : schemaIdentifiersOf(options.schemas))
+  return new Map(
+    makeEntries(value, adapter, new Set(), [], {
+      ...options,
+      ...(identifiers !== undefined && { identifiers }),
+    }),
+  )
 }
 
 function makeEntries(
@@ -59,7 +69,14 @@ function makeEntries(
     adapter.wrapSchema ? adapter.wrapSchema(expr, slotAt(path, options?.slot)) : expr
   if (path.at(-1) === 'schema') {
     if (isInlineSchema(v)) {
-      return [[v, wrap(adapter.toExpression(pinInlineDiscriminatorValues(v, options?.schemas)))]]
+      return [
+        [
+          v,
+          wrap(
+            adapter.toExpression(prepareInlineSchema(v, options?.schemas, options?.identifiers)),
+          ),
+        ],
+      ]
     }
     if (isRecord(v) && typeof v.$ref === 'string') {
       const varName = makeSchemaVarName(v.$ref, options?.identifiers)
