@@ -23,7 +23,7 @@ import type { EmitOptions } from '../../options/index.js'
 import type { JSONSchema } from '../../parser/index.js'
 import {
   issueMessageExpression,
-  makeSafeKey,
+  makeOwnKey,
   valibotError,
   valibotErrorPart,
 } from '../../utils/index.js'
@@ -167,7 +167,10 @@ export function object(
   const hasOwnDefault = Object.values(properties).some((propSchema) =>
     isOptionalByDefault(propSchema, options?.definitions),
   )
+  // `v.object` copies each entry with a plain assignment, so a `__proto__` entry would let
+  // the input set the output's prototype. It is left out, unchecked, as before (#248).
   const props = Object.entries(properties)
+    .filter(([key]) => key !== '__proto__')
     .map(([key, propSchema]) => {
       const parsed = valibot(
         propSchema,
@@ -176,7 +179,7 @@ export function object(
         propertyEmitOptions(key, propSchema, options) ?? options,
       )
       if (!parsed) return null
-      const safeKey = makeSafeKey(key)
+      const safeKey = makeOwnKey(key)
       return required.has(key) || isOptionalByDefault(propSchema, options?.definitions)
         ? `${safeKey}:${parsed}`
         : `${safeKey}:v.optional(${parsed})`

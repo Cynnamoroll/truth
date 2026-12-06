@@ -40,6 +40,7 @@ import { Payload as ParamJsonContentPayload } from '../param-json-content/output
 import { Shadowed as UnevaluatedShadowed } from '../unevaluated-shadowed/output.ts'
 import { OwnKeys as DependentOwnKeys } from '../dependent-own-keys/output.ts'
 import { KeyChecks } from '../object-key-keywords/output.ts'
+import { Proto } from '../proto-key/output.ts'
 
 const decode = <A, I>(schema: Schema.Codec<A, I>, value: unknown) =>
   Schema.decodeUnknownResult(schema)(value)
@@ -822,5 +823,24 @@ describe('allof-keyword-messages (#145)', () => {
   }
   it.each([[10, 'high\n  at ["n"]'], [1, 'low\n  at ["n"]'], [7, undefined], ['x', undefined]])('%j reports %j', (n, expected) => {
     expect(message(n)).toStrictEqual(expected)
+  })
+})
+
+describe('proto-key (#161)', () => {
+  it('checks a __proto__ property as an own property', () => {
+    expect(Result.isSuccess(Schema.decodeUnknownResult(Proto)(JSON.parse('{"__proto__":{"a":"x"}}')))).toBe(true)
+    expect(Result.isSuccess(Schema.decodeUnknownResult(Proto)(JSON.parse('{"__proto__":{"a":1}}')))).toBe(false)
+    expect(Result.isSuccess(Schema.decodeUnknownResult(Proto)({}))).toBe(false)
+  })
+
+  it('decodes an object default with __proto__ as an own key', () => {
+    const out = Schema.decodeUnknownSync(Proto)(JSON.parse('{"__proto__":{"a":"x"}}'))
+    expect(Object.hasOwn(out.opts, '__proto__')).toBe(true)
+  })
+
+  it('keeps __proto__ an own key of the output, its prototype untouched', () => {
+    const out: object = Object(Schema.decodeUnknownSync(Proto)(JSON.parse('{"__proto__":{"a":"x"}}')))
+    expect(Object.hasOwn(out, '__proto__')).toBe(true)
+    expect(Object.getPrototypeOf(out)).toBe(Object.prototype)
   })
 })
