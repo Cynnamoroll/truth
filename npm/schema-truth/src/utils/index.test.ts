@@ -344,3 +344,128 @@ describe('__proto__ keys (#161)', () => {
     expect(result.keep && isRecordWithOwnProto(result.value)).toBe(true)
   })
 })
+
+describe('coerceDefault at every depth (#166)', () => {
+  it.each<[string, Parameters<typeof coerceDefault>[0], unknown, unknown]>([
+    [
+      'reads the declared keys of a loose object and keeps the others',
+      { type: 'object', properties: { n: { type: 'string' } }, additionalProperties: true },
+      { n: 5, extra: 'x' },
+      { n: '5', extra: 'x' },
+    ],
+    [
+      'reads a record value by additionalProperties',
+      { type: 'object', additionalProperties: { type: 'integer' } },
+      { a: '1' },
+      { a: 1 },
+    ],
+    [
+      'reads a key by the pattern it matches and keeps the others',
+      { type: 'object', properties: {}, patternProperties: { '^n': { type: 'integer' } } },
+      { n1: '2', other: 'x' },
+      { n1: 2, other: 'x' },
+    ],
+    [
+      'reads a tuple by its positions',
+      { type: 'array', prefixItems: [{ type: 'integer' }, { type: 'string' }] },
+      ['3', 4],
+      [3, '4'],
+    ],
+    [
+      'reads the items after a tuple by an unevaluatedItems schema',
+      { type: 'array', prefixItems: [{ type: 'integer' }], unevaluatedItems: { type: 'string' } },
+      ['3', 4],
+      [3, '4'],
+    ],
+    [
+      'reads a key by a pattern that compiles only without the u flag',
+      { type: 'object', patternProperties: { '^x\\-': { type: 'integer' } } },
+      { 'x-a': '1' },
+      { 'x-a': 1 },
+    ],
+    [
+      'keeps the keys of an object unevaluatedProperties closes beside an allOf',
+      {
+        type: 'object',
+        allOf: [{ properties: { id: { type: 'integer' } }, required: ['id'] }],
+        unevaluatedProperties: false,
+      },
+      { id: 1 },
+      { id: 1 },
+    ],
+    [
+      'keeps an unchanged loose object as the value itself',
+      { type: 'object', properties: { v: { type: 'string' } }, additionalProperties: true },
+      { v: 'a', w: 1 },
+      { v: 'a', w: 1 },
+    ],
+    [
+      'drops an undeclared key an object closes with additionalProperties: false, and a key a false pattern forbids',
+      {
+        type: 'object',
+        properties: { id: { type: 'string' } },
+        patternProperties: { '^n': { type: 'integer' }, '^x': false },
+        additionalProperties: false,
+      },
+      { id: 'a', other: 'x', x1: 1 },
+      { id: 'a' },
+    ],
+  ])('%s', (_, schema, value, expected) => {
+    expect(coerceDefault(schema, value)).toStrictEqual({ keep: true, value: expected })
+  })
+
+  it.each<[string, Parameters<typeof coerceDefault>[0], unknown]>([
+    [
+      'drops a default whose record value is not one',
+      { type: 'object', additionalProperties: { type: 'integer' } },
+      { a: 'x' },
+    ],
+    [
+      'drops the items after a tuple an items schema beside it would take',
+      { type: 'array', prefixItems: [{ type: 'integer' }], items: { type: 'string' } },
+      [3, 'x'],
+    ],
+    [
+      'drops a key two patterns read differently',
+      { type: 'object', patternProperties: { '^n': { type: 'integer' }, '.': { type: 'string' } } },
+      { n1: '2' },
+    ],
+    [
+      'drops a default whose required key a false pattern forbids',
+      { type: 'object', properties: {}, patternProperties: { '^x': false }, required: ['x1'] },
+      { x1: 1 },
+    ],
+    [
+      'drops a tuple shorter than its prefix',
+      { type: 'array', prefixItems: [{ type: 'integer' }, { type: 'string' }] },
+      [3],
+    ],
+    [
+      'drops a tuple longer than its prefix without an items schema',
+      { type: 'array', prefixItems: [{ type: 'integer' }] },
+      [3, 4],
+    ],
+    [
+      'drops a tuple with an item at a false position',
+      { type: 'array', prefixItems: [{ type: 'integer' }, false] },
+      [1, 2],
+    ],
+    [
+      'drops a tuple longer than items: false allows',
+      { type: 'array', prefixItems: [{ type: 'integer' }], items: false },
+      [1, 2],
+    ],
+    [
+      'drops a loose object missing a required key',
+      {
+        type: 'object',
+        properties: { n: { type: 'string' } },
+        required: ['n'],
+        additionalProperties: true,
+      },
+      { extra: 1 },
+    ],
+  ])('%s', (_, schema, value) => {
+    expect(coerceDefault(schema, value).keep).toBe(false)
+  })
+})
