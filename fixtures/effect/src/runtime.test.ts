@@ -42,6 +42,9 @@ import { OwnKeys as DependentOwnKeys } from '../dependent-own-keys/output.ts'
 import { KeyChecks } from '../object-key-keywords/output.ts'
 import { Proto } from '../proto-key/output.ts'
 import { Open as OpenObjectKeys } from '../open-object-keys/output.ts'
+import { Siblings as SiblingObjectKeys } from '../sibling-object-keys/output.ts'
+import { Defaulted as SiblingObjectDefault } from '../sibling-object-default/output.ts'
+import { Transformed as SiblingTransformed } from '../sibling-object-transform/output.ts'
 
 const decode = <A, I>(schema: Schema.Codec<A, I>, value: unknown) =>
   Schema.decodeUnknownResult(schema)(value)
@@ -858,5 +861,40 @@ const openObjectRejects = [{ merged: { a: 'x' } }, { counted: { a: 1 } }, { cond
   })
   it('keeps the undeclared keys of an open object', () => {
     expect(Schema.decodeUnknownSync(OpenObjectKeys)({ open: { a: 'x', extra: 1 } })).toStrictEqual({ open: { a: 'x', extra: 1 } })
+  })
+})
+
+describe('sibling-object-keys (#179)', () => {
+  it.each([
+    { bare: { a: 'x' } },
+    { required: { a: 'x' } },
+    { either: { kind: 1, a: 'x' } },
+    { numberOrObject: 5 },
+    { stringOrObject: 'x' },
+  ])('accepts %j', (value) => {
+    expect(Result.isSuccess(Schema.decodeUnknownResult(SiblingObjectKeys)(value))).toBe(true)
+  })
+
+  it.each([
+    { bare: { a: 1 } },
+    { required: {} },
+    { required: { a: 5 } },
+    { either: { a: 'x' } },
+    { numberOrObject: { a: 1 } },
+    { stringOrObject: { a: 1 } },
+  ])('rejects %j', (value) => {
+    expect(Result.isSuccess(Schema.decodeUnknownResult(SiblingObjectKeys)(value))).toBe(false)
+  })
+
+  it('decodes through the combinator, its defaults included', () => {
+    expect(Schema.decodeUnknownSync(SiblingObjectDefault)({})).toStrictEqual({ a: 'z' })
+    expect(Result.isSuccess(Schema.decodeUnknownResult(SiblingObjectDefault)({ b: 1 }))).toBe(false)
+  })
+})
+
+describe('sibling-object-transform: a transforming combinator is parsed alone (#261)', () => {
+  it('checks the sibling key and decodes the int64', () => {
+    expect(Schema.decodeUnknownSync(SiblingTransformed)({ a: 'x', id: 5 })).toStrictEqual({ id: 5n })
+    expect(() => Schema.decodeUnknownSync(SiblingTransformed)({ id: 5 })).toThrow()
   })
 })

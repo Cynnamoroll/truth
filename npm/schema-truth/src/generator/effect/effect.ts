@@ -39,6 +39,8 @@ import {
   isEvaluatedKeyExpression,
   discriminatedMembers,
   untypedObjectSchema,
+  objectBesideCombinator,
+  checkOnlySplit,
 } from '../../helper/index.js'
 import type { EffectWrapOptions } from '../../helper/index.js'
 import { regexConstructor } from '../../helper/regex.js'
@@ -246,7 +248,7 @@ function node(
   rootName: string,
   isEffect: boolean,
   options: EmitOptions | undefined,
-) {
+): string {
   const isStringWireParam = isStringWireLocation(options?.paramIn)
   const isWireCoerced = isStringWireParam && schema['x-coerce'] !== false
   const codeExtOpts: EffectWrapOptions =
@@ -268,6 +270,27 @@ function node(
       ...wireOptions(s),
       ...(options?.definitions !== undefined && { definitions: options.definitions }),
     })
+  // Object keywords beside a combinator hold the keys the node names. The object member is
+  // checked on the input, before the combinator decodes it and drops a key it does not
+  // declare; the combinator then decodes the value, its defaults and transforms included.
+  const split = objectBesideCombinator(schema, options?.definitions)
+  // A combinator that only checks merges with the object member, sibling keys and defaults
+  // kept, as an `allOf` does (#261).
+  if (split !== undefined && checkOnlySplit(split, options?.definitions) === undefined) {
+    return node(split, rootName, isEffect, options)
+  }
+  if (split !== undefined) {
+    const { allOf: members = [], ...outer } = split
+    const [objectMember, combinator] = members
+    if (objectMember !== undefined && combinator !== undefined) {
+      const check = node(objectMember, rootName, isEffect, options)
+      const decoded = node(combinator, rootName, isEffect, options)
+      return effectWrap(
+        `Schema.Unknown.check(Schema.makeFilter((input)=>Schema.is(Schema.toEncoded(${check}))(input))).pipe(Schema.decodeTo(${decoded}))`,
+        outer,
+      )
+    }
+  }
   const wireArray = (v: string) =>
     isStringWireParam ? effectPreprocess([wireArrayOnce('input')], v) : v
   // What reads a literal's input into the literal's type: on the wire the text is coerced,

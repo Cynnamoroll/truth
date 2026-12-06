@@ -62,7 +62,10 @@ import { Proto } from '../proto-key/output.ts'
 import { Optional as OptionalInherited } from '../optional-inherited-key/output.ts'
 import { Open as OpenObjectKeys } from '../open-object-keys/output.ts'
 import { Keys as AllofUnicodeKeys } from '../allof-unicode-keys/output.ts'
+import { Siblings as SiblingObjectKeys } from '../sibling-object-keys/output.ts'
+
 import { Backref as AllofBackreferenceKeys } from '../allof-backreference-keys/output.ts'
+import { Transformed as SiblingTransformed } from '../sibling-object-transform/output.ts'
 
 const issues = (result: unknown) => {
   if (!(result instanceof type.errors)) {
@@ -1314,6 +1317,29 @@ describe('allof-unicode-keys (#175)', () => {
   })
 })
 
+describe('sibling-object-keys (#179)', () => {
+  it.each([
+    { bare: { a: 'x' } },
+    { required: { a: 'x' } },
+    { either: { kind: 1, a: 'x' } },
+    { numberOrObject: 5 },
+    { stringOrObject: 'x' },
+  ])('accepts %j', (value) => {
+    expect(!(SiblingObjectKeys(value) instanceof type.errors)).toBe(true)
+  })
+
+  it.each([
+    { bare: { a: 1 } },
+    { required: {} },
+    { required: { a: 5 } },
+    { either: { a: 'x' } },
+    { numberOrObject: { a: 1 } },
+    { stringOrObject: { a: 1 } },
+  ])('rejects %j', (value) => {
+    expect(!(SiblingObjectKeys(value) instanceof type.errors)).toBe(false)
+  })
+})
+
 describe('optional-inherited-key (#182)', () => {
   const passes = (value: unknown) => !(OptionalInherited(value) instanceof type.errors)
   it.each([{}, { name: 'a' }, { toString: 'x', valueOf: 1 }])('accepts %j', (value) => {
@@ -1369,6 +1395,14 @@ describe('allof-morph-objects: the guard keeps both sides transforming (#168)', 
 
   it('refuses an array', () => {
     expect(Both([])).toBeInstanceOf(type.errors)
+  })
+})
+
+describe('sibling-object-transform: a transforming combinator is parsed alone (#261)', () => {
+  it('checks the sibling key and decodes the int64', () => {
+    // ArkType's objects keep undeclared keys, so `a` stays.
+    expect(SiblingTransformed({ a: 'x', id: 5 })).toStrictEqual({ a: 'x', id: 5n })
+    expect(SiblingTransformed({ id: 5 })).toBeInstanceOf(type.errors)
   })
 })
 

@@ -49,6 +49,22 @@ export function object(
       : `Type.Record(Type.String(),${value},{${recordOpts.join(',')}})`
   }
 
+  // TypeBox reads `required` from the properties: with none, a required key is declared as
+  // an unknown property, so `Value.Check` holds it (an `required` option alone is ignored).
+  // A closed object, or one whose patterns read the key, is left as it is: a declared key
+  // would escape `additionalProperties: false` and the patterns.
+  const requiredKeys = schema.required ?? []
+  // A declared property counts as evaluated, so `unevaluatedProperties` (other than
+  // `true`) would let the required key through too (#261).
+  const isOpen =
+    (schema.additionalProperties === undefined || schema.additionalProperties === true) &&
+    schema.patternProperties === undefined &&
+    (schema.unevaluatedProperties === undefined || schema.unevaluatedProperties === true)
+  if (!schema.properties && requiredKeys.length > 0 && isOpen) {
+    const properties = Object.fromEntries(requiredKeys.map((key) => [key, {}]))
+    return object({ ...schema, properties }, rootName, isTypebox, options)
+  }
+
   if (!schema.properties) {
     // An open object a keyword reads the keys of is checked as an object with those options.
     if (schema.additionalProperties === true && !readsObjectKeys(schema)) {

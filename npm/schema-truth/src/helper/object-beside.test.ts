@@ -1,0 +1,122 @@
+import { describe, expect, it } from 'vite-plus/test'
+
+import type { JSONSchema } from '../parser/index.js'
+import { checkOnlySplit, objectBesideCombinator } from './additional-beside.js'
+
+describe('objectBesideCombinator (#179)', () => {
+  it('splits sibling object keywords into an allOf member that applies to objects', () => {
+    expect(
+      objectBesideCombinator({
+        allOf: [{ type: 'object' }],
+        properties: { a: { type: 'string' } },
+      }),
+    ).toStrictEqual({
+      allOf: [
+        {
+          anyOf: [
+            { type: 'string' },
+            { type: 'number' },
+            { type: 'boolean' },
+            { type: 'null' },
+            { type: 'array' },
+            { type: 'integer', format: 'bigint' },
+            { properties: { a: { type: 'string' } }, type: 'object', additionalProperties: true },
+          ],
+        },
+        { allOf: [{ type: 'object' }] },
+      ],
+    })
+  })
+
+  it('keeps the type, the wrappers and the read default on the node', () => {
+    expect(
+      objectBesideCombinator({
+        type: 'object',
+        description: 'd',
+        default: { a: 'x' },
+        required: ['a'],
+        'x-required-message': 'need a',
+        oneOf: [{ type: 'object' }],
+      }),
+    ).toStrictEqual({
+      description: 'd',
+      default: { a: 'x' },
+      type: 'object',
+      allOf: [
+        {
+          required: ['a'],
+          'x-required-message': 'need a',
+          type: 'object',
+          additionalProperties: true,
+        },
+        { oneOf: [{ type: 'object' }] },
+      ],
+    })
+  })
+
+  it.each<JSONSchema>([
+    { properties: { a: {} } },
+    { allOf: [{ type: 'object' }] },
+    { allOf: [{ type: 'object' }], properties: { a: {} }, unevaluatedProperties: false },
+  ])('leaves %j as it is', (schema) => {
+    expect(objectBesideCombinator(schema)).toBeUndefined()
+  })
+
+  it('keeps the other types of a node typed object and string', () => {
+    const split = objectBesideCombinator({
+      type: ['object', 'string'],
+      anyOf: [{ type: 'string' }, { type: 'object' }],
+      properties: { a: { type: 'string' } },
+    })
+    expect(JSON.stringify(split?.allOf?.[0])).toContain('{"type":"string"}')
+  })
+})
+
+describe('checkOnlySplit (#261)', () => {
+  const split = (combinator: JSONSchema) =>
+    objectBesideCombinator({ type: 'object', required: ['a'], anyOf: [combinator] })
+  it.each<[JSONSchema, boolean]>([
+    [{ type: 'object', properties: { id: { type: 'integer', format: 'int64' } } }, true],
+    [{ type: 'object', properties: { n: { type: 'string', default: 'x' } } }, true],
+    [{ type: 'object', properties: { n: { type: 'string' } } }, false],
+    // A value in `enum` or `const` is data, not a schema.
+    [{ type: 'object', properties: { n: { enum: [{ default: 1 }] } } }, false],
+    // A property named like a keyword is no keyword.
+    [{ type: 'object', properties: { default: { type: 'boolean' } } }, false],
+    [{ type: 'object', properties: { const: { type: 'integer', format: 'int64' } } }, true],
+    [{ type: 'object', properties: { n: { type: 'string', 'x-catch': 'd' } } }, true],
+  ])('%o → check only: %s', (combinator, expected) => {
+    const parts = split(combinator)
+    expect(parts && checkOnlySplit(parts) !== undefined).toBe(expected)
+  })
+})
+
+describe('checkOnlySplit reads the object member too (#261)', () => {
+  it('checks only when the member transforms', () => {
+    const parts = objectBesideCombinator({
+      type: 'object',
+      properties: { id: { type: 'integer', format: 'int64' } },
+      oneOf: [{ type: 'object', properties: { kind: { const: 'a' } } }],
+    })
+    expect(parts && checkOnlySplit(parts) !== undefined).toBe(true)
+  })
+})
+
+describe('checkOnlySplit on an untyped node (#261)', () => {
+  it('merges when neither side transforms, the bigint alternative aside', () => {
+    const parts = objectBesideCombinator({
+      properties: { a: { type: 'string' } },
+      allOf: [{ type: 'object' }],
+    })
+    expect(parts && checkOnlySplit(parts)).toBeUndefined()
+  })
+
+  it('checks only when the combinator coerces', () => {
+    const parts = objectBesideCombinator({
+      type: 'object',
+      required: ['a'],
+      allOf: [{ type: 'object', properties: { n: { type: 'number', 'x-coerce': true } } }],
+    })
+    expect(parts && checkOnlySplit(parts) !== undefined).toBe(true)
+  })
+})

@@ -22,6 +22,8 @@ import {
 import { bigintValueLiteral } from '../../helper/bigint.js'
 import {
   additionalBesideCombinator,
+  objectBesideCombinator,
+  checkOnlySplit,
   enumWithoutWrappedNull,
   arktypePreprocess,
   arktypeWrap as _arktypeWrap,
@@ -366,6 +368,12 @@ function node(
   // `additionalProperties` beside a combinator holds the keys the node itself leaves.
   const split = additionalBesideCombinator(schema, options?.definitions)
   if (split !== undefined) return node(split, rootName, isArktype, options)
+  // Object keywords beside a combinator hold the keys the node names.
+  const split2 = objectBesideCombinator(schema, options?.definitions)
+  const checkOnly = split2 === undefined ? undefined : checkOnlySplit(split2, options?.definitions)
+  if (split2 !== undefined && checkOnly === undefined) {
+    return node(split2, rootName, isArktype, options)
+  }
   const codeExtOpts: ArktypeWrapOptions = {
     ...(options?.unsafeCodeExtensions === true && { unsafeCodeExtensions: true }),
     ...(isArktype && { scopeMode: true }),
@@ -375,6 +383,22 @@ function node(
     s: JSONSchema,
     extra?: { readonly nullSchema?: boolean },
   ) => _arktypeWrap(arktypeStr, s, { ...codeExtOpts, ...extra })
+  // The combinator transforms values, so its output cannot merge with the object member's:
+  // the member checks the input and the combinator alone parses it (#261).
+  if (checkOnly !== undefined) {
+    const member = callbackType(
+      node(checkOnly.objectMember, rootName, isArktype, options),
+      isArktype,
+    )
+    const combinator: string = node(checkOnly.combinator, rootName, isArktype, options)
+    const check = callbackReturn('(data)', `${member}.allows(data)`)
+    return arktypeWrap(
+      isArktype
+        ? `[["unknown",":",${check}],"|>",${combinator}]`
+        : `type("unknown").narrow(${check}).pipe(${isArktypeDefinition(combinator) ? `type(${combinator})` : combinator})`,
+      checkOnly.outer,
+    )
+  }
   const readonly = (v: string) => (options?.readonly ? `${v}.readonly()` : v)
   const isStringWireParam = isStringWireLocation(options?.paramIn)
   const isWireCoerced = isStringWireParam && schema['x-coerce'] !== false

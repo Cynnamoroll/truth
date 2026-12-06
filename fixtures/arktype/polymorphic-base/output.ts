@@ -28,9 +28,23 @@ const types = scope({
   ],
   SampleConnection: 'ConnectionBase',
   Connection: [
-    ['SampleConnection', '&', { type: "'Sample'" }],
-    '|',
-    ['KafkaConnection', '&', { type: "'Kafka'" }],
+    [
+      { 'name?': 'string', 'type?': "'Sample' | 'Kafka'" },
+      '&',
+      [
+        'object',
+        ':',
+        (data, ctx) =>
+          (!globalThis.Array.isArray(data) && typeof data !== 'function') ||
+          ctx.mustBe('an object'),
+      ],
+    ],
+    '&',
+    [
+      ['SampleConnection', '&', { type: "'Sample'" }],
+      '|',
+      ['KafkaConnection', '&', { type: "'Kafka'" }],
+    ],
   ],
   Connections: 'Connection[]',
 }).export()

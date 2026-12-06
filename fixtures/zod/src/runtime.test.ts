@@ -43,6 +43,8 @@ import { KeyChecks } from '../object-key-keywords/output.ts'
 import { Closed } from '../additional-beside-allof/output.ts'
 import { Proto } from '../proto-key/output.ts'
 import { Open as OpenObjectKeys } from '../open-object-keys/output.ts'
+import { Siblings as SiblingObjectKeys } from '../sibling-object-keys/output.ts'
+import { Transformed as SiblingTransformed } from '../sibling-object-transform/output.ts'
 
 describe('zod fixtures: error-messages runtime', () => {
   it('valid input passes', () => {
@@ -1035,5 +1037,41 @@ const openObjectRejects = [{ merged: { a: 'x' } }, { counted: { a: 1 } }, { cond
   })
   it('keeps the undeclared keys of an open object', () => {
     expect(OpenObjectKeys.parse({ open: { a: 'x', extra: 1 } })).toStrictEqual({ open: { a: 'x', extra: 1 } })
+  })
+})
+
+describe('sibling-object-keys (#179)', () => {
+  it.each([
+    { bare: { a: 'x' } },
+    { required: { a: 'x' } },
+    { either: { kind: 1, a: 'x' } },
+    { numberOrObject: 5 },
+    { stringOrObject: 'x' },
+  ])('accepts %j', (value) => {
+    expect(SiblingObjectKeys.safeParse(value).success).toBe(true)
+  })
+
+  it.each([
+    { bare: { a: 1 } },
+    { required: {} },
+    { required: { a: 5 } },
+    { either: { a: 'x' } },
+    { numberOrObject: { a: 1 } },
+    { stringOrObject: { a: 1 } },
+  ])('rejects %j', (value) => {
+    expect(SiblingObjectKeys.safeParse(value).success).toBe(false)
+  })
+})
+
+describe('sibling-object-transform: a transforming combinator is parsed alone (#261)', () => {
+  it('checks the sibling key and decodes the int64 without a merge error', () => {
+    expect(SiblingTransformed.parse({ a: 'x', id: 5 })).toStrictEqual({ id: 5n })
+    expect(SiblingTransformed.safeParse({ id: 5 }).success).toBe(false)
+  })
+})
+
+describe('sibling-object-keys: an untyped node merges and keeps its keys (#261)', () => {
+  it('keeps the sibling key in the output', () => {
+    expect(SiblingObjectKeys.parse({ bare: { a: 'x' } })).toStrictEqual({ bare: { a: 'x' } })
   })
 })
