@@ -219,6 +219,26 @@ export function readsRecordKeys(schema: JSONSchema) {
 }
 
 /**
+ * Whether a node with no `type` (and no `properties`) is only keywords that read an object's
+ * keys (`required`, `minProperties`, ...): they hold when the value is an object, and any
+ * other value passes, as JSON Schema reads them (#170).
+ */
+export function isUntypedObjectCheck(schema: JSONSchema) {
+  if (schema.type !== undefined || schema.properties !== undefined) return false
+  // A bare `additionalProperties` / `unevaluatedProperties` member is left as it was: an
+  // `allOf` closed that way sees no sibling's `properties`, and would refuse every key.
+  const {
+    if: _if,
+    then: _then,
+    else: _else,
+    additionalProperties: _additional,
+    unevaluatedProperties: _unevaluated,
+    ...keys
+  } = schema
+  return readsObjectKeys(keys)
+}
+
+/**
  * Whether an object node has a keyword that reads its keys beyond `properties`: such a node
  * goes through the full object builder even with no `properties` (#131).
  */

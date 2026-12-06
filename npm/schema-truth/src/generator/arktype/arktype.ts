@@ -16,6 +16,7 @@ import {
   isSchemaObject,
   isShapelessMember,
   isStringWireLocation,
+  isUntypedObjectCheck,
 } from '../../guard/index.js'
 import { bigintValueLiteral } from '../../helper/bigint.js'
 import {
@@ -52,6 +53,7 @@ import {
   arktypeUnionLimit,
   dslNeedsGroup,
   dslUnionMembers,
+  untypedObjectSchema,
 } from '../../helper/index.js'
 import type { ArktypeWrapOptions } from '../../helper/index.js'
 import type { EmitOptions } from '../../options/index.js'
@@ -774,6 +776,23 @@ function node(
   // An `allOf` member that is only `additionalProperties` still constrains every value.
   if (typeof schema.additionalProperties === 'object') {
     return readonly(arktypeWrap(object(schema, rootName, isArktype, options), schema))
+  }
+  // Keywords that read an object's keys, with no `type`, hold only when the value is one.
+  if (isUntypedObjectCheck(schema)) {
+    const objectSchema = callbackType(
+      arktype(untypedObjectSchema(schema), rootName, isArktype, options),
+      isArktype,
+    )
+    const message = schema['x-error-message']
+    const check = `typeof data !== 'object' || data === null || Array.isArray(data) || ${objectSchema}.allows(data)`
+    return arktypeWrap(
+      `type("unknown").narrow(${
+        message === undefined
+          ? callbackReturn('(data)', check)
+          : callbackReturn('(data, ctx)', `${check} || ctx.mustBe(${JSON.stringify(message)})`)
+      })`,
+      schema,
+    )
   }
 
   return arktypeWrap('"unknown"', schema)

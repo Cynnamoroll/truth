@@ -8,6 +8,7 @@ import {
   isSchemaObject,
   isShapelessMember,
   isStringWireLocation,
+  isUntypedObjectCheck,
 } from '../../guard/index.js'
 import { bigintValueLiteral } from '../../helper/bigint.js'
 import {
@@ -37,6 +38,7 @@ import {
   evaluatedProperties,
   isEvaluatedKeyExpression,
   discriminatedMembers,
+  untypedObjectSchema,
 } from '../../helper/index.js'
 import type { EffectWrapOptions } from '../../helper/index.js'
 import { regexConstructor } from '../../helper/regex.js'
@@ -72,6 +74,43 @@ function isStructExpr(code: string) {
   return code.startsWith('Schema.Struct({')
 }
 
+/** The rest an open object (`additionalProperties: true`) is emitted with. */
+const OPEN_REST = ',[Schema.Record(Schema.String,Schema.Unknown)])'
+const OPEN_PREFIX = 'Schema.StructWithRest('
+
+/** The index of the parenthesis that closes the one open at `start`, quoted text skipped. */
+function closingParen(code: string, start: number) {
+  let depth = 0
+  let quote = ''
+  for (let i = start; i < code.length; i += 1) {
+    const char = code[i]
+    if (quote !== '') {
+      if (char === '\\') i += 1
+      else if (char === quote) quote = ''
+    } else if (char === '"' || char === "'" || char === '`') quote = char
+    else if (char === '(') depth += 1
+    else if (char === ')') {
+      depth -= 1
+      if (depth === 0) return i
+    }
+  }
+  return -1
+}
+
+/**
+ * The struct of an open object's `Schema.StructWithRest(struct, [record])`, or undefined. A
+ * wrap after it (`.annotate(...)`, a brand) is left behind, as merging a plain struct's
+ * `.fields` leaves its own.
+ */
+function openStructOf(code: string) {
+  if (!code.startsWith(OPEN_PREFIX)) return undefined
+  const end = closingParen(code, OPEN_PREFIX.length - 1)
+  const call = end === -1 ? '' : code.slice(0, end + 1)
+  if (!call.endsWith(OPEN_REST)) return undefined
+  const struct = call.slice(OPEN_PREFIX.length, -OPEN_REST.length)
+  return isStructExpr(struct) ? struct : undefined
+}
+
 /**
  * The Effect Schema v4 spelling of an `allOf` intersection.
  *
@@ -84,8 +123,11 @@ function isStructExpr(code: string) {
 function intersect(schemas: readonly string[]) {
   const [first, ...rest] = schemas
   if (first === undefined) return 'Schema.Unknown'
-  if (schemas.every(isStructExpr)) {
-    return `Schema.Struct({${schemas.map((s) => `...${s}.fields`).join(',')}})`
+  // Structs merge their fields; when one member is open, the merged struct stays open.
+  const structs = schemas.map((s) => (isStructExpr(s) ? s : openStructOf(s)))
+  if (structs.every((s) => s !== undefined)) {
+    const merged = `Schema.Struct({${structs.map((s) => `...${s}.fields`).join(',')}})`
+    return schemas.every(isStructExpr) ? merged : `${OPEN_PREFIX}${merged}${OPEN_REST}`
   }
   // A `Schema.suspend` takes no check, and a check on a decoded struct no longer sees the
   // keys the struct strips: the input is decoded through every member and the decoded
@@ -509,6 +551,14 @@ function node(
   // An `allOf` member that is only `additionalProperties` still constrains every value.
   if (typeof schema.additionalProperties === 'object') {
     return effectWrap(object(schema, rootName, isEffect, options), schema)
+  }
+  // Keywords that read an object's keys, with no `type`, hold only when the value is one.
+  if (isUntypedObjectCheck(schema)) {
+    const objectSchema = effect(untypedObjectSchema(schema), rootName, isEffect, options)
+    return effectWrap(
+      `Schema.Unknown.check(Schema.makeFilter((input)=>typeof input!=='object'||input===null||Array.isArray(input)||Schema.is(${objectSchema})(input)${effectErrorPart(schema['x-error-message'])}))`,
+      schema,
+    )
   }
 
   return effectWrap('Schema.Unknown', schema)

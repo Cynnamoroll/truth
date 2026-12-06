@@ -16,6 +16,7 @@ import {
   isRootRef,
   isShapelessMember,
   isStringWireLocation,
+  isUntypedObjectCheck,
 } from '../../guard/index.js'
 import { bigintBounds, bigintLiteral, bigintWireText, isBigintWire } from '../../helper/bigint.js'
 import {
@@ -28,6 +29,7 @@ import {
   stringboolTruthyPattern,
   typeboxWrap,
   discriminatedMembers,
+  untypedObjectSchema,
 } from '../../helper/index.js'
 import type { SchemaDefinitions } from '../../helper/index.js'
 import { typeboxDefaultOpt, typeboxMetaOpts, typeboxRefOpt } from '../../helper/meta.js'
@@ -752,5 +754,22 @@ export function typebox(
     return readonly(typeboxWrap(object(schema, rootName, isTypebox, options), schema, definitions))
   }
 
+  // Keywords that read an object's keys, with no `type`, hold only when the value is one:
+  // the object they describe, or any value that is not an object. `any`, as `Type.Any()`
+  // typed the node before.
+  if (isUntypedObjectCheck(schema)) {
+    const objectSchema = typebox(untypedObjectSchema(schema), rootName, isTypebox, childOptions)
+    const nonObjects =
+      'Type.String(),Type.Number(),Type.Boolean(),Type.Null(),Type.Array(Type.Unknown())'
+    const opts = [
+      ...typeboxRefOpt(hostRef),
+      ...typeboxMetaOpts(schema),
+      ...typeboxDefaultOpt(schema, false, definitions),
+      // The node's message, for a key keyword the object branch breaks.
+      ...messageOpt(schema['x-error-message']),
+    ]
+    const union = `Type.Union([${objectSchema},${nonObjects}]${opts.length > 0 ? `,{${opts.join(',')}}` : ''})`
+    return typeboxWrap(`Type.Unsafe<any>(${union})`, schema, definitions)
+  }
   return typeboxWrap(tbPrim('Type.Any', schema, [], hostRef), schema)
 }
