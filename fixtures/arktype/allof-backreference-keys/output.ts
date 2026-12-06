@@ -4,7 +4,17 @@ export const Backref = type({
   foo: type(
     type(
       type(
-        type(type(type({})).and({ '[/^(a)\\1$/]': 'number' })).and({ '[/^(b)\\1$/]': 'number' }),
+        type(
+          type(
+            type({}).and(
+              type('object').narrow(
+                (data, ctx) =>
+                  (!globalThis.Array.isArray(data) && typeof data !== 'function') ||
+                  ctx.mustBe('an object'),
+              ),
+            ),
+          ).and({ '[/^(a)\\1$/]': 'number' }),
+        ).and({ '[/^(b)\\1$/]': 'number' }),
       ).and({ '[/^(?<x>c)\\k<x>$/]': 'number' }),
     ).and({ '[/^(?<x>d)\\k<x>$/]': 'number' }),
   ).and(

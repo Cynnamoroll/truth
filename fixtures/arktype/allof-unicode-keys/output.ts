@@ -2,7 +2,15 @@ import { type } from 'arktype'
 
 export const Keys = type(
   type(
-    type(type({})).and(
+    type(
+      type({}).and(
+        type('object').narrow(
+          (data, ctx) =>
+            (!globalThis.Array.isArray(data) && typeof data !== 'function') ||
+            ctx.mustBe('an object'),
+        ),
+      ),
+    ).and(
       type('object').narrow((data, ctx) =>
         Object.entries(data).every(
           ([key, value]) =>

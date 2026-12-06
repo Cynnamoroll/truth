@@ -60,7 +60,57 @@ export function object(
 ) {
   const schema = withoutShadowedUnevaluated(input)
   if (hasCombinator(schema)) return arktype(schema, rootName, isArktype, options)
+  return objectBody(schema, rootName, isArktype, options, objectGuard(schema, options))
+}
 
+/** Own keys of every array or function, which a required key can name and still let one in. */
+function isArrayOrFunctionKey(key: string) {
+  // ArkType's required-key check also reads an inherited member (`map`, `bind`).
+  return (
+    key === 'length' ||
+    key === 'name' ||
+    key === 'prototype' ||
+    /^\d+$/u.test(key) ||
+    key in Array.prototype ||
+    key in Function.prototype
+  )
+}
+
+/**
+ * The narrow that refuses arrays and functions, which ArkType's object domain holds (#168):
+ * only for a node typed `object` (an untyped one holds every non-object as well), and not
+ * when a required key they lack already rules them out. A parameter object is built from
+ * text, never one. `Array` is read off `globalThis`, as a schema may be named `Array`.
+ */
+function objectGuard(schema: JSONSchema, options: EmitOptions | undefined) {
+  const types = Array.isArray(schema.type) ? schema.type : [schema.type]
+  // A node that also takes an array (`type: ['object', 'array']`) keeps taking one.
+  if (!types.includes('object') || types.includes('array')) return undefined
+  if (isStringWireLocation(options?.paramIn)) return undefined
+  if ((schema.required ?? []).some((key) => !isArrayOrFunctionKey(key))) return undefined
+  return narrowPredicate(
+    '!globalThis.Array.isArray(data) && typeof data !== "function"',
+    schema['x-error-message'] ?? 'an object',
+  )
+}
+
+function objectBody(
+  schema: JSONSchema,
+  rootName: string,
+  isArktype: boolean,
+  options: EmitOptions | undefined,
+  guard: string | undefined,
+) {
+  // The guard is an intersection member of its own, not a narrow on the object: a narrow on
+  // an object that holds a transform makes it a morph root, and ArkType then runs neither
+  // side's transforms in an `allOf` of two. It goes on before any `x-properties-message`,
+  // which stays outermost.
+  const guarded = (expr: string) => {
+    if (guard === undefined) return expr
+    if (isArktype && isArktypeDefinition(expr)) return `[${expr},"&",["object",":",${guard}]]`
+    const wrapped = isArktypeDefinition(expr) ? `type(${expr})` : expr
+    return `${wrapped}.and(type("object").narrow(${guard}))`
+  }
   const errorMessage = schema['x-error-message']
   const minimumMessage = schema['x-minProperties-message']
   const maximumMessage = schema['x-maxProperties-message']
@@ -101,8 +151,8 @@ export function object(
   ) {
     const innerLiteral = `{"[string]":${arktype(schema.additionalProperties, rootName, isArktype, options)}}`
     const narrows = [propertyNamesNarrow()].filter((a) => a !== '')
-    if (narrows.length > 0) return composeNarrows(innerLiteral, narrows, isArktype)
-    return isArktype ? innerLiteral : `type(${innerLiteral})`
+    if (narrows.length > 0) return guarded(composeNarrows(innerLiteral, narrows, isArktype))
+    return guarded(isArktype ? innerLiteral : `type(${innerLiteral})`)
   }
 
   const properties = schema.properties ?? {}
@@ -111,7 +161,9 @@ export function object(
     (key) => !Object.hasOwn(properties, key),
   )
   // With no `properties`, an object no keyword reads the keys of is any object, open or not.
-  if (!schema.properties && !readsObjectKeys(schema)) return isArktype ? '{}' : 'type({})'
+  if (!schema.properties && !readsObjectKeys(schema)) {
+    return guarded(isArktype ? '{}' : 'type({})')
+  }
 
   // A key a declared property or a `patternProperties` pattern covers is evaluated, and for
   // `unevaluatedProperties` one an `if` / `then` / `else` or `dependentSchemas` branch that
@@ -310,12 +362,13 @@ export function object(
     ...ifThenElseNarrows,
   ].filter((a) => a !== '')
 
-  const baseExpr =
+  const baseExpr = guarded(
     narrows.length > 0
       ? composeNarrows(innerLiteral, narrows, isArktype)
       : isArktype
         ? innerLiteral
-        : `type(${innerLiteral})`
+        : `type(${innerLiteral})`,
+  )
   const propsMessage = schema['x-properties-message']
   const described = (() => {
     if (typeof propsMessage !== 'string') return baseExpr

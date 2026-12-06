@@ -2,6 +2,7 @@ import { type } from 'arktype'
 import { describe, expect, it } from 'vite-plus/test'
 import { User as DefsUser } from '../$defs/output.ts'
 import { Config as AdditionalConfig } from '../additional-properties/output.ts'
+import { Both } from '../allof-morph-objects/output.ts'
 import { Bounded } from '../allof-keyword/output.ts'
 import { Messaged } from '../allof-keyword-messages/output.ts'
 import { Amount } from '../not-int64/output.ts'
@@ -1347,5 +1348,25 @@ describe('allof-backreference-keys (#259)', () => {
 
   it('names the refused key under its parent', () => {
     expect(issues(AllofBackreferenceKeys({ foo: { zz: 1 } })).map((issue) => issue.path)).toContainEqual(['foo', 'zz'])
+  })
+})
+
+describe('an object with no required key refuses arrays and functions (#168)', () => {
+  it.each([[[]], [['hello']], [() => 1]])('refuses %j', (value) => {
+    expect(AdditionalConfig(value)).toBeInstanceOf(type.errors)
+  })
+
+  it('accepts a plain object', () => {
+    expect(AdditionalConfig({ a: 'x' })).not.toBeInstanceOf(type.errors)
+  })
+})
+
+describe('allof-morph-objects: the guard keeps both sides transforming (#168)', () => {
+  it('decodes both int64 keys', () => {
+    expect(Both({ a: 1, b: '2' })).toStrictEqual({ a: 1n, b: 2n })
+  })
+
+  it('refuses an array', () => {
+    expect(Both([])).toBeInstanceOf(type.errors)
   })
 })
