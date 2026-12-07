@@ -127,3 +127,85 @@ describe('effect: keys beside a union with unevaluatedProperties and a default (
     expect(isKeyCheckedUnion({ oneOf: members, unevaluatedProperties: false })).toBe(true)
   })
 })
+
+describe('key keywords beside a union (#388)', () => {
+  it('arktype: holds the key guard on a wire union', () => {
+    expect(
+      arktype(
+        { anyOf: [{ type: 'integer' }, ...members], unevaluatedProperties: false },
+        'X',
+        false,
+        { paramIn: 'query' },
+      ),
+    ).toContain(').and(type({"[/^(?!(?:a|d)$)/]":"never"}).or(')
+  })
+
+  it('arktype: reads a key value on the wire without coercion', () => {
+    const code = arktype(
+      {
+        anyOf: [{ type: 'integer' }, ...members],
+        patternProperties: { '^x': { type: 'integer' } },
+        unevaluatedProperties: false,
+      },
+      'X',
+      false,
+      { paramIn: 'query' },
+    )
+    expect(code).toContain('type({"[/^x/]":"number.integer"})')
+  })
+
+  it.each<[string, JSONSchema]>([
+    [
+      'keywords',
+      {
+        anyOf: [{ type: 'integer' }, ...members],
+        properties: { b: { type: 'integer' } },
+        required: ['b'],
+        unevaluatedProperties: false,
+      },
+    ],
+    [
+      'patterns',
+      {
+        anyOf: [{ type: 'integer' }, ...members],
+        patternProperties: { '^x': { type: 'string' } },
+        unevaluatedProperties: false,
+      },
+    ],
+  ])('typebox: leaves the %s beside a wire union as they were', (_, schema) => {
+    const code = typebox(schema, 'X', false, { paramIn: 'query' })
+    expect(code.startsWith('Type.Refine(Type.Union([')).toBe(true)
+    expect(code).not.toContain('patternProperties')
+  })
+
+  it('typebox: holds pattern values beside the union', () => {
+    expect(
+      typebox({
+        oneOf: members,
+        patternProperties: { '^x': { type: 'string' } },
+        unevaluatedProperties: false,
+      }),
+    ).toContain(',Type.Object({},{patternProperties:{"^x":Type.String()}})])')
+  })
+
+  it('typebox: holds pattern values when every key is evaluated', () => {
+    expect(
+      typebox({
+        oneOf: [{ type: 'object', additionalProperties: true }, ...members],
+        patternProperties: { '^x': { type: 'string' } },
+        unevaluatedProperties: false,
+      }),
+    ).toContain(',Type.Object({},{patternProperties:{"^x":Type.String()}})])')
+  })
+
+  it('typebox: checks the keywords beside a union whose members take other values', () => {
+    expect(
+      typebox({
+        anyOf: [{ type: 'string' }, ...members],
+        properties: { b: { type: 'number' } },
+        required: ['b'],
+        unevaluatedProperties: false,
+      }),
+    ).toContain('Type.Object({b:Type.Number()})')
+  })
+})

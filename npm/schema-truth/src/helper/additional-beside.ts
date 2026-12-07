@@ -165,7 +165,8 @@ function isSiblingObjectKey(key: string) {
  *
  * With `narrowToObjects`, a node whose combinators take only objects gets an object member
  * with no alternatives for other values, which refuse them anyway; TypeBox asks for it, as
- * those alternatives widen its static type (#321).
+ * those alternatives widen its static type (#321). Beside members that take other values the
+ * alternatives stay, and so does that wider static type (#388).
  */
 export function objectBesideCombinator(
   schema: JSONSchema,
@@ -183,10 +184,16 @@ export function objectBesideCombinator(
   // A key a `dependentSchemas` member evaluates cannot be named on the combinator, which
   // reads the member's own keys only when it applies.
   if (restricts && schema.dependentSchemas !== undefined) return undefined
-  // TypeBox reads `unevaluatedProperties` against the intersection's members, so the names
-  // join it as an object member, which only a combinator that takes objects alone allows;
-  // otherwise the split would refuse the keys the node names.
-  if (restricts && narrowToObjects && !combinatorTakesObjectsOnly(schema, definitions)) {
+  // TypeBox reads `unevaluatedProperties` beside an `allOf` against the intersection's
+  // members, so the names join it as an object member, which only a combinator that takes
+  // objects alone allows; otherwise the split would refuse the keys the node names. Beside an
+  // `anyOf` / `oneOf` it refines the union with the names itself (#381, #388).
+  if (
+    restricts &&
+    narrowToObjects &&
+    schema.allOf !== undefined &&
+    !combinatorTakesObjectsOnly(schema, definitions)
+  ) {
     return undefined
   }
   // Beside `unevaluatedProperties` the generators read `patternProperties` with it, as one.

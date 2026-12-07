@@ -335,7 +335,11 @@ function unionGuard(
   options: EmitOptions | undefined,
 ) {
   const objectGuard = objectGuardMember(schema, members, isArktype, options, true)
-  const keyMembers = objectKeysMembers(schema, rootName, isArktype, options)
+  // A key's value is a value of a JSON object, never the wire's text, so it is read without
+  // the wire's coercion: a coerced value is a morph, which ArkType cannot join in the union
+  // with the other value types (#388 review).
+  const { paramIn: _wire, ...keyOptions } = options ?? {}
+  const keyMembers = objectKeysMembers(schema, rootName, isArktype, keyOptions)
   const keys = keyMembers.length === 0 ? undefined : intersectionStr(keyMembers, isArktype)
   const keyGuard =
     keys === undefined || combinatorTakesObjectsOnly(schema, options?.definitions)
@@ -582,8 +586,11 @@ function node(
     }
     // The node's own `null` (a nullable type, a `null` literal) is taken ahead of the
     // members; a member's `null` is taken by that member, with its own extensions.
+    // The guard reads objects, which the wire's text never is, but holds a JSON object
+    // parameter all the same (#388).
+    const union = wireUnion(schemas, message, isArktype, isNullMatchedFirst(schema))
     return arktypeWrap(
-      wireUnion(schemas, message, isArktype, isNullMatchedFirst(schema)),
+      guard === undefined ? union : intersectionStr([union, guard], isArktype),
       withoutNullability(schema),
     )
   }
