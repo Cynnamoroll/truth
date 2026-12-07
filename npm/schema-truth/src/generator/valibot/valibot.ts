@@ -10,7 +10,7 @@ import {
   isStringWireLocation,
   isUntypedObjectCheck,
 } from '../../guard/index.js'
-import { bigintFormatOf, bigintValueLiteral, isBigintSchema } from '../../helper/bigint.js'
+import { bigintValueLiteral } from '../../helper/bigint.js'
 import {
   additionalBesideCombinator,
   objectBesideCombinator,
@@ -26,7 +26,6 @@ import {
   isNullTextRead,
   isPrimitiveUnion,
   itemsSchemaOf,
-  jsLiteral,
   isBigintFormat,
   notPredicate,
   valueListLiteral,
@@ -44,7 +43,6 @@ import {
   isShadowedWireDefault,
   shadowedWireMembers,
   textShadowedMemberValues,
-  wireDefaultValue,
   wireInputOf,
   withoutParameterSerialization,
   evaluatedProperties,
@@ -445,7 +443,16 @@ function node(
   if (schema.allOf) {
     if (schema.allOf.length === 0) return valibotWrap('v.any()', schema, { readers: [] })
     const nullable = isNullable(schema) || schema.allOf.some(isNullTypeMember)
+    // A default in a member of its own is the node's, as one beside the `allOf` is (and wins
+    // over that one, as in Zod), so it is wrapped the same way, with the keywords beside the
+    // `allOf` (#412). `v.optional` feeds it through the members, which decide whether it is
+    // spelled as text on the wire (#406).
     const defaultValue = schema.allOf.find(isDefaultOnlyMember)?.default
+    const merged: JSONSchema = {
+      ...schema,
+      nullable,
+      ...(defaultValue !== undefined && { default: defaultValue }),
+    }
     const members = foldAllOfMembers(
       schema.allOf.filter((s) => !isShapelessMember(s)),
       isWireCoerced,
@@ -455,7 +462,7 @@ function node(
     const schemas = members.map((s) =>
       isKeywordOnlyMember(s) ? keywordConstraint(s) : valibot(s, rootName, isValibot, options),
     )
-    if (schemas.length === 0) return valibotWrap('v.any()', { ...schema, nullable }, { readers })
+    if (schemas.length === 0) return valibotWrap('v.any()', merged, { readers })
     const intersected =
       schemas.length === 1 && schemas[0] !== undefined
         ? schemas[0]
@@ -468,29 +475,10 @@ function node(
         })()
       : intersected
     const checked = objectKeysCheck(baseResult, schema, rootName, isValibot, options)
-    if (defaultValue !== undefined) {
-      const withNullable = nullable ? `v.nullable(${checked})` : checked
-      // `v.optional` feeds the default through the members. On the wire, when they read text, it
-      // is spelled as its text and documented as the value it is read into, as `valibotWrap`
-      // writes one beside the `allOf`. It stays the value when a member takes the value
-      // (`x-coerce: false`), when none reads text (a keyword check takes any value), and when
-      // no text reads back as it (#292).
-      const isTextDefault =
-        isStringWireParam &&
-        wireInputOf(readers, options.definitions, defaultValue) === 'text' &&
-        !isShadowedWireDefault({ ...schema, default: defaultValue }, options.definitions)
-      if (!isTextDefault) return `v.optional(${withNullable},${jsLiteral(defaultValue)})`
-      const optional = `v.optional(${withNullable},${jsLiteral(wireDefaultValue(defaultValue))})`
-      // A string is its own text, and a 64-bit integer has no JSON value to document.
-      const isDocumented =
-        typeof defaultValue !== 'string' &&
-        (typeof defaultValue !== 'number' ||
-          bigintFormatOf(schema, options.definitions, isBigintSchema) === undefined)
-      return isDocumented
-        ? `v.pipe(${optional},v.metadata(${serializeJSValue({ default: defaultValue })}))`
-        : optional
-    }
-    return valibotWrap(checked, { ...schema, nullable }, { typedDefault: isTypedDefault, readers })
+    return valibotWrap(checked, merged, {
+      typedDefault: isStringWireParam && isShadowedWireDefault(merged, options.definitions),
+      readers,
+    })
   }
 
   if (schema.not) {
