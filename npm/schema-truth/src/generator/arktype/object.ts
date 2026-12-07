@@ -44,6 +44,13 @@ function narrowPredicate(predicate: string, message?: string) {
     : callbackReturn('(data)', predicate)
 }
 
+/** `expr` intersected with an object narrowed by `check`, a member of its own. */
+function objectMember(expr: string, check: string, isArktype: boolean) {
+  if (isArktype && isArktypeDefinition(expr)) return `[${expr},"&",["object",":",${check}]]`
+  const wrapped = isArktypeDefinition(expr) ? `type(${expr})` : expr
+  return `${wrapped}.and(type("object").narrow(${check}))`
+}
+
 /**
  * Generate an Arktype object schema for a JSON Schema object node.
  *
@@ -146,11 +153,19 @@ function objectBody(
   // an object that holds a transform makes it a morph root, and ArkType then runs neither
   // side's transforms in an `allOf` of two. It goes on before any `x-properties-message`,
   // which stays outermost.
-  const guarded = (expr: string) => {
-    if (guard === undefined) return expr
-    if (isArktype && isArktypeDefinition(expr)) return `[${expr},"&",["object",":",${guard}]]`
+  const guarded = (expr: string) =>
+    guard === undefined ? expr : objectMember(expr, guard, isArktype)
+  // An empty message is none: it writes no `.describe("")` (#350). It describes every form
+  // of the object, the early returns below included, as the node drops its `description`
+  // for it (#367 review).
+  const propsMessage = nonEmptyMessage(schema['x-properties-message'])
+  const describedBy = (expr: string) => {
+    if (propsMessage === undefined) return expr
+    if (isArktype && isArktypeDefinition(expr)) {
+      return `[${expr},"@",${JSON.stringify(propsMessage)}]`
+    }
     const wrapped = isArktypeDefinition(expr) ? `type(${expr})` : expr
-    return `${wrapped}.and(type("object").narrow(${guard}))`
+    return `${wrapped}.describe(${JSON.stringify(propsMessage)})`
   }
   const errorMessage = nonEmptyMessage(schema['x-error-message'])
   // A key-set keyword with no message of its own reads `x-error-message`, as the untyped
@@ -199,8 +214,10 @@ function objectBody(
   ) {
     const innerLiteral = `{"[string]":${arktype(schema.additionalProperties, rootName, isArktype, options)}}`
     const narrows = [propertyNamesNarrow()].filter((a) => a !== '')
-    if (narrows.length > 0) return guarded(composeNarrows(innerLiteral, narrows, isArktype))
-    return guarded(isArktype ? innerLiteral : `type(${innerLiteral})`)
+    if (narrows.length > 0) {
+      return describedBy(guarded(composeNarrows(innerLiteral, narrows, isArktype)))
+    }
+    return describedBy(guarded(isArktype ? innerLiteral : `type(${innerLiteral})`))
   }
 
   const properties = schema.properties ?? {}
@@ -210,7 +227,7 @@ function objectBody(
   )
   // With no `properties`, an object no keyword reads the keys of is any object, open or not.
   if (!schema.properties && !readsObjectKeys(schema)) {
-    return guarded(isArktype ? '{}' : 'type({})')
+    return describedBy(guarded(isArktype ? '{}' : 'type({})'))
   }
 
   // A key a declared property or a `patternProperties` pattern covers is evaluated, and for
@@ -238,8 +255,13 @@ function objectBody(
   // patterns, the narrow below refuses the keys neither covers instead. An open object
   // (`additionalProperties: true`) keeps its undeclared keys, ArkType's default, as the
   // other targets keep them.
+  // A message for the extra keys (its own, or `x-error-message`) needs the narrow to refuse
+  // them: `"+": "reject"` fails the value first, with ArkType's own message (#361).
+  const extraKeysMessage = addlPropsMessage ?? errorMessage
   const additionalMode =
-    schema.additionalProperties === false && schema.patternProperties === undefined
+    schema.additionalProperties === false &&
+    schema.patternProperties === undefined &&
+    extraKeysMessage === undefined
       ? 'reject'
       : undefined
   const required = new Set(schema.required)
@@ -349,11 +371,20 @@ function objectBody(
     : []
   // v3.0: x-additionalProperties-message narrows extras-rejection
   // when additionalProperties: false.
+  // Beside patterns the narrow refuses the keys neither covers, on the object.
   const additionalPropertiesNarrow =
-    schema.additionalProperties === false &&
-    (addlPropsMessage !== undefined || schema.patternProperties !== undefined)
-      ? narrowPredicate(onlyEvaluatedKeys, addlPropsMessage ?? errorMessage)
+    schema.additionalProperties === false && schema.patternProperties !== undefined
+      ? narrowPredicate(onlyEvaluatedKeys, extraKeysMessage)
       : ''
+  // In place of `"+": "reject"` the check is an intersection member of its own, as the guard
+  // is: a narrow on the object literal would make one holding a transform a morph root
+  // (#367 review).
+  const extraKeysMember =
+    schema.additionalProperties === false &&
+    schema.patternProperties === undefined &&
+    extraKeysMessage !== undefined
+      ? narrowPredicate(onlyEvaluatedKeys, extraKeysMessage)
+      : undefined
   const unevaluatedPropertiesNarrow = (() => {
     // `additionalProperties` as a schema holds the keys no property or pattern covers, as
     // `unevaluatedProperties` does here.
@@ -421,23 +452,16 @@ function objectBody(
     ...ifThenElseNarrows,
   ].filter((a) => a !== '')
 
-  const baseExpr = guarded(
+  const narrowed =
     narrows.length > 0
       ? composeNarrows(innerLiteral, narrows, isArktype)
       : isArktype
         ? innerLiteral
-        : `type(${innerLiteral})`,
+        : `type(${innerLiteral})`
+  const baseExpr = guarded(
+    extraKeysMember === undefined ? narrowed : objectMember(narrowed, extraKeysMember, isArktype),
   )
-  // An empty message is none: it writes no `.describe("")` (#350).
-  const propsMessage = nonEmptyMessage(schema['x-properties-message'])
-  const described = (() => {
-    if (propsMessage === undefined) return baseExpr
-    if (isArktype && isArktypeDefinition(baseExpr)) {
-      return `[${baseExpr},"@",${JSON.stringify(propsMessage)}]`
-    }
-    const wrapped = isArktypeDefinition(baseExpr) ? `type(${baseExpr})` : baseExpr
-    return `${wrapped}.describe(${JSON.stringify(propsMessage)})`
-  })()
+  const described = describedBy(baseExpr)
   // A parameter object answers an `Object.prototype` name it was not sent with the
   // inherited member, so it is copied onto a null-prototype object before the check, and
   // back onto a plain one after it.
