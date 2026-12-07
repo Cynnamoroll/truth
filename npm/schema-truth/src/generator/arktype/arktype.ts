@@ -67,7 +67,7 @@ import { normalizeTypes, resolveOpenAPIRef } from '../../utils/index.js'
 import { _enum, isDslLiteralUnion } from './enum.js'
 import { bigintMorph, integer, isInt64 } from './integer.js'
 import { number, numberMorph } from './number.js'
-import { object } from './object.js'
+import { object, objectGuardMember } from './object.js'
 import { string } from './string.js'
 
 /**
@@ -332,7 +332,7 @@ function objectKeysMembers(
             withRegex(
               pattern,
               (re) =>
-                `Object.entries(data).every(([key, value]) => !${re}.test(key) || ${callbackType(value, isArktype)}.allows(value) || ${rejectKey(`${callbackType(value, isArktype)}.description`)})`,
+                `globalThis.Object.entries(data).every(([key, value]) => !${re}.test(key) || ${callbackType(value, isArktype)}.allows(value) || ${rejectKey(`${callbackType(value, isArktype)}.description`)})`,
             ),
           )
     },
@@ -362,7 +362,7 @@ function objectKeysMembers(
       ...patternMembers,
       objectNarrow(
         regexes.wrap(
-          `Object.entries(data).every(([key, value]) => ${isEvaluated === undefined ? '' : `${isEvaluated} || `}${rest})`,
+          `globalThis.Object.entries(data).every(([key, value]) => ${isEvaluated === undefined ? '' : `${isEvaluated} || `}${rest})`,
         ),
       ),
     ]
@@ -522,9 +522,13 @@ function node(
     return `${isQuoted(expr) ? `type(${expr})` : expr}.describe(${text})`
   }
   /** The union of `schemas`, wrapped for this node: a nullable wire union takes `null` itself. */
-  const unionOf = (schemas: string[], message: string | undefined) => {
+  // `guard` (a node typed `object` with untyped members, #320) joins the union before the
+  // node's own description and extensions wrap it.
+  const unionOf = (schemas: string[], message: string | undefined, guard?: string) => {
     if (!isWireCoerced || !schemas.some(isMorph)) {
-      return arktypeWrap(describeWithMessage(unionStr(schemas, isArktype), message), schema)
+      const union = unionStr(schemas, isArktype)
+      const guarded = guard === undefined ? union : intersectionStr([union, guard], isArktype)
+      return arktypeWrap(describeWithMessage(guarded, message), schema)
     }
     // The node's own `null` (a nullable type, a `null` literal) is taken ahead of the
     // members; a member's `null` is taken by that member, with its own extensions.
@@ -589,14 +593,22 @@ function node(
         isArktype,
       )
     })
-    return unionOf(schemas, schema['x-oneOf-message'])
+    return unionOf(
+      schemas,
+      schema['x-oneOf-message'],
+      objectGuardMember(schema, schema.oneOf, isArktype, options, true),
+    )
   }
 
   if (schema.anyOf) {
     if (schema.anyOf.length === 0) return arktypeWrap('"unknown"', schema)
     const schemas = schema.anyOf.map((s) => arktype(s, rootName, isArktype, options))
     const anyOfMessage = schema['x-implication-message'] ?? schema['x-anyOf-message']
-    return unionOf(schemas, anyOfMessage)
+    return unionOf(
+      schemas,
+      anyOfMessage,
+      objectGuardMember(schema, schema.anyOf, isArktype, options, true),
+    )
   }
 
   if (schema.allOf) {
@@ -632,7 +644,12 @@ function node(
       isKeywordOnlyMember(s) ? keywordConstraint(s) : arktype(s, rootName, isArktype, options),
     )
     if (schemas.length === 0) return arktypeWrap('"unknown"', { ...schema, nullable })
-    const intersected = [...schemas, ...objectKeysMembers(schema, rootName, isArktype, options)]
+    const guard = objectGuardMember(schema, schema.allOf, isArktype, options)
+    const intersected = [
+      ...schemas,
+      ...objectKeysMembers(schema, rootName, isArktype, options),
+      ...(guard === undefined ? [] : [guard]),
+    ]
     const baseResult =
       intersected.length === 1 && intersected[0] !== undefined
         ? intersected[0]
@@ -993,7 +1010,7 @@ function node(
       isArktype,
     )
     const message = schema['x-error-message']
-    const check = `typeof data !== 'object' || data === null || Array.isArray(data) || ${objectSchema}.allows(data)`
+    const check = `typeof data !== 'object' || data === null || globalThis.Array.isArray(data) || ${objectSchema}.allows(data)`
     return arktypeWrap(
       `type("unknown").narrow(${
         message === undefined

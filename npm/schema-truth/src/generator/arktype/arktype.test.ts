@@ -727,7 +727,7 @@ describe('arktype', () => {
           'x-unevaluatedProperties-message': 'no extras',
         }),
       ).toBe(
-        'type({a:"string"}).narrow((data, ctx) => Object.keys(data).every((key) => ["a"].includes(key)) || ctx.mustBe("no extras"))',
+        'type({a:"string"}).narrow((data, ctx) => globalThis.Object.keys(data).every((key) => ["a"].includes(key)) || ctx.mustBe("no extras"))',
       )
     })
   })
@@ -1582,5 +1582,78 @@ describe('readonly option beside x-readonly (#322 review)', () => {
       { readonly: true },
     )
     expect(out).not.toContain('.readonly().readonly()')
+  })
+})
+
+describe('array guard beside untyped members, and shadowed globals (#320)', () => {
+  it('guards a typed object whose fields sit in an untyped allOf member', () => {
+    expect(
+      arktype({ type: 'object', allOf: [{ properties: { a: { type: 'string' } } }] }),
+    ).toContain('!globalThis.Array.isArray(data)')
+  })
+
+  it('guards a typed object whose untyped anyOf members hold the fields', () => {
+    expect(
+      arktype({
+        type: 'object',
+        anyOf: [
+          { properties: { a: { type: 'string' } } },
+          { properties: { b: { type: 'number' } } },
+        ],
+      }),
+    ).toContain('!globalThis.Array.isArray(data)')
+  })
+
+  it('leaves a node that also takes a string unguarded', () => {
+    expect(
+      arktype({ type: ['object', 'string'], anyOf: [{ type: 'string' }, { properties: {} }] }),
+    ).not.toContain('ctx.mustBe("an object")')
+  })
+
+  it('reads Object through globalThis in generated checks', () => {
+    const out = arktype({ type: 'object', properties: { a: {} }, minProperties: 1 })
+    expect(out).toContain('globalThis.Object.keys(data)')
+    expect(out).not.toMatch(/(?<![.\w])Object\.keys\(data\)/u)
+  })
+})
+
+describe('#338 review', () => {
+  it('guards a union when only some members are typed object', () => {
+    expect(
+      arktype({
+        type: 'object',
+        anyOf: [
+          { type: 'object', properties: { a: { type: 'string' } } },
+          { properties: { b: { type: 'number' } } },
+        ],
+      }),
+    ).toContain('.or(type({"b?":"number"}))).and(type("object").narrow(')
+  })
+
+  it('keeps the description outside the guarded union', () => {
+    const out = arktype({
+      type: 'object',
+      description: 'A thing',
+      anyOf: [{ properties: { a: { type: 'string' } } }],
+    })
+    expect(out.endsWith('.describe("A thing")')).toBe(true)
+  })
+
+  it('reads Object.values through globalThis', () => {
+    expect(
+      arktype({ type: 'object', minProperties: 1, additionalProperties: { type: 'string' } }),
+    ).not.toMatch(/(?<![.\w])Object\.values\(/u)
+  })
+})
+
+describe('#338 review, round 2', () => {
+  const allOf: JSONSchema[] = [{ properties: { a: { type: 'string' } } }]
+  it.each<JSONSchema>([
+    { type: 'object', nullable: true, allOf },
+    { type: ['object', 'null'], allOf },
+    { type: ['object'], allOf },
+    { type: 'object', allOf: [...allOf, { type: ['object', 'array'] }] },
+  ])('guards %j', (schema) => {
+    expect(arktype(schema)).toContain('!globalThis.Array.isArray(data)')
   })
 })
