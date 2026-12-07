@@ -153,18 +153,21 @@ function objectBody(
     return `${wrapped}.and(type("object").narrow(${guard}))`
   }
   const errorMessage = nonEmptyMessage(schema['x-error-message'])
-  const minimumMessage = schema['x-minProperties-message']
-  const maximumMessage = schema['x-maxProperties-message']
+  // A key-set keyword with no message of its own reads `x-error-message`, as the untyped
+  // object-key check does. An empty message is none (#350).
+  const minimumMessage = nonEmptyMessage(schema['x-minProperties-message']) ?? errorMessage
+  const maximumMessage = nonEmptyMessage(schema['x-maxProperties-message']) ?? errorMessage
   // v3.0: dedicated x-patternProperties-message (split from x-pattern-message)
-  const patternPropsMessage = schema['x-patternProperties-message']
-  const propNamesMessage = schema['x-propertyNames-message']
+  const patternPropsMessage = nonEmptyMessage(schema['x-patternProperties-message']) ?? errorMessage
+  const propNamesMessage = nonEmptyMessage(schema['x-propertyNames-message']) ?? errorMessage
   const depReqMessage = nonEmptyMessage(schema['x-dependentRequired-message']) ?? errorMessage
   const depSchMessage = nonEmptyMessage(schema['x-dependentSchemas-message']) ?? errorMessage
   // x-additionalProperties-message / x-unevaluatedProperties-message: specific
   // keyword takes precedence. ArkType's `type({...})` rejects extras by default,
   // so the narrow fires for the standalone case.
-  const addlPropsMessage = schema['x-additionalProperties-message']
-  const unevalPropsRawMessage = schema['x-unevaluatedProperties-message']
+  // An empty message is none, so it adds no extra-keys narrow of its own (#350).
+  const addlPropsMessage = nonEmptyMessage(schema['x-additionalProperties-message'])
+  const unevalPropsRawMessage = nonEmptyMessage(schema['x-unevaluatedProperties-message'])
 
   const propertyNamesNarrow = () => {
     const check = propertyNamesKeyCheck(schema.propertyNames, 'data')
@@ -349,7 +352,7 @@ function objectBody(
   const additionalPropertiesNarrow =
     schema.additionalProperties === false &&
     (addlPropsMessage !== undefined || schema.patternProperties !== undefined)
-      ? narrowPredicate(onlyEvaluatedKeys, addlPropsMessage)
+      ? narrowPredicate(onlyEvaluatedKeys, addlPropsMessage ?? errorMessage)
       : ''
   const unevaluatedPropertiesNarrow = (() => {
     // `additionalProperties` as a schema holds the keys no property or pattern covers, as
@@ -359,8 +362,11 @@ function objectBody(
         ? schema.additionalProperties
         : schema.unevaluatedProperties
     if (restSchema === undefined || restSchema === true) return ''
+    // A narrow emitted anyway reads `x-error-message` without a message of its own (#359 review).
     const message =
-      typeof schema.additionalProperties === 'object' ? addlPropsMessage : unevalPropsRawMessage
+      (typeof schema.additionalProperties === 'object'
+        ? addlPropsMessage
+        : unevalPropsRawMessage) ?? errorMessage
     if (restSchema === false) {
       return narrowPredicate(onlyEvaluatedKeys, message)
     }
@@ -422,9 +428,10 @@ function objectBody(
         ? innerLiteral
         : `type(${innerLiteral})`,
   )
-  const propsMessage = schema['x-properties-message']
+  // An empty message is none: it writes no `.describe("")` (#350).
+  const propsMessage = nonEmptyMessage(schema['x-properties-message'])
   const described = (() => {
-    if (typeof propsMessage !== 'string') return baseExpr
+    if (propsMessage === undefined) return baseExpr
     if (isArktype && isArktypeDefinition(baseExpr)) {
       return `[${baseExpr},"@",${JSON.stringify(propsMessage)}]`
     }

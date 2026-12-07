@@ -175,6 +175,12 @@ function isMorph(source: string) {
   return source.includes('.pipe(') || source.includes('"=>"')
 }
 
+/** The schema without its OpenAPI `description`, for a node whose own message describes it. */
+function withoutDescription(schema: JSONSchema): JSONSchema {
+  const { description: _description, ...rest } = schema
+  return rest
+}
+
 /** Whether an expression transforms its input: a morph, a `.to()` transform or a parsing keyword. */
 function readsInput(source: string) {
   return isMorph(source) || source.includes('.to(') || source.includes('.parse')
@@ -841,10 +847,10 @@ function node(
           ? undefined
           : { anyOf: containsRestMembers }
     // Without a prefix the rest is every element: `false` allows only the empty array.
-    const base =
-      prefixItems.length > 0 || restOfTuple === false
-        ? prefixTuple(prefixItems, restOfTuple)
-        : arrayOf(isSchemaObject(restOfTuple) ? restOfTuple : itemsSchemaOf(schema.items))
+    const isPrefixTuple = prefixItems.length > 0 || restOfTuple === false
+    const base = isPrefixTuple
+      ? prefixTuple(prefixItems, restOfTuple)
+      : arrayOf(isSchemaObject(restOfTuple) ? restOfTuple : itemsSchemaOf(schema.items))
     const isClosedTuple = restSchema === false && containsRestMembers === undefined
     const { minItems, maxItems } = schema
     const isFixedLength = hasFixedItemCount(schema)
@@ -934,7 +940,7 @@ function node(
       const restRt = isSchemaObject(restSchema)
         ? ` || ${callbackType(arktype(restSchema, rootName, isArktype, options), isArktype)}.allows(item)`
         : ''
-      const msg = unevalItemsMessage ?? 'an array with no unevaluated items'
+      const msg = unevalItemsMessage ?? arrayError ?? 'an array with no unevaluated items'
       return [
         callbackReturn(
           '(data: unknown[], ctx)',
@@ -984,14 +990,27 @@ function node(
       uniqueExpr,
     )
     const isWireNullable = isStringWireParam && isNullable(schema)
+    // `x-error-message` covers a value that is not an array too (#350); the narrows and
+    // the elements keep their own messages under a description.
+    // A tuple's own `x-prefixItems-message` (on `base`) beats the `x-error-message` fallback,
+    // which an outer description would hide it behind (#359 review).
+    const prefixMessage = isPrefixTuple
+      ? nonEmptyMessage(schema['x-prefixItems-message'])
+      : undefined
+    const arrayMessage =
+      nonEmptyMessage(schema['x-items-message']) ??
+      (prefixMessage === undefined ? arrayError : undefined)
     const wrapped = arktypeWrap(
-      wireArray(describeWithMessage(arrayExpr, schema['x-items-message']), isWireNullable),
-      schema,
+      wireArray(describeWithMessage(arrayExpr, arrayMessage), isWireNullable),
+      // An outer `description` would replace the message, so the message goes without it
+      // (#359 review).
+      (arrayMessage ?? prefixMessage) === undefined ? schema : withoutDescription(schema),
       // The pipe target has taken `null` already.
       { nullSchema: isWireNullable },
     )
     // A tuple closed by `unevaluatedItems: false` reports its own message. An empty message
-    // is no message.
+    // is no message. Without one, the array's description above (`x-items-message` or the
+    // `x-error-message` fallback) covers its length (#350).
     return isClosedTuple && isUnevaluatedRest && unevalItemsMessage
       ? describeWithMessage(wrapped, unevalItemsMessage)
       : wrapped
