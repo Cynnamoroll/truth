@@ -6,16 +6,21 @@ export const Extended = Schema.Unknown.check(
       typeof input !== 'object' ||
       input === null ||
       Array.isArray(input) ||
-      Object.entries(input).every(
-        ([k, v]) => !new RegExp('^x-').test(k) || Schema.is(Schema.toEncoded(Schema.String))(v),
-      ),
+      (($re0: RegExp | undefined) =>
+        Object.entries(input).every(
+          ([k, v]) =>
+            !($re0 ??= new RegExp('^x-')).test(k) || Schema.is(Schema.toEncoded(Schema.String))(v),
+        ))(undefined),
   ),
   Schema.makeFilter(
     (input) =>
       typeof input !== 'object' ||
       input === null ||
       Array.isArray(input) ||
-      Object.keys(input).every((k) => ['a'].includes(k) || new RegExp('^x-').test(k)),
+      (($re0: RegExp | undefined) =>
+        Object.keys(input).every((k) => ['a'].includes(k) || ($re0 ??= new RegExp('^x-')).test(k)))(
+        undefined,
+      ),
   ),
 ).pipe(Schema.decodeTo(Schema.Struct({ a: Schema.optionalKey(Schema.String) })))
 

@@ -22,12 +22,19 @@ export const KeyChecks = z.object({
   letters: z
     .looseObject({})
     .refine((val) =>
-      Object.entries(val).every(
-        ([key, value]) =>
-          !new RegExp('^\\p{L}+$', 'u').test(key) || z.string().safeParse(value).success,
+      (($re0: RegExp | undefined) =>
+        Object.entries(val).every(
+          ([key, value]) =>
+            !($re0 ??= new RegExp('^\\p{L}+$', 'u')).test(key) ||
+            z.string().safeParse(value).success,
+        ))(undefined),
+    )
+    .refine((val) =>
+      (($re0: RegExp | undefined) =>
+        Object.keys(val).every((key) => ($re0 ??= new RegExp('^\\p{L}+$', 'u')).test(key)))(
+        undefined,
       ),
     )
-    .refine((val) => Object.keys(val).every((key) => new RegExp('^\\p{L}+$', 'u').test(key)))
     .exactOptional(),
 })
 

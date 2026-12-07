@@ -167,7 +167,7 @@ describe('object', () => {
           false,
         ),
       ).toBe(
-        'Schema.StructWithRest(Schema.Struct({a:Schema.String}),[Schema.Record(Schema.String,Schema.Unknown)]).check(Schema.makeFilter((input)=>Object.entries(input).every(([key,value])=>!new RegExp("^x-").test(key)||Schema.is(Schema.toEncoded(Schema.String))(value))))',
+        'Schema.StructWithRest(Schema.Struct({a:Schema.String}),[Schema.Record(Schema.String,Schema.Unknown)]).check(Schema.makeFilter((input)=>(($re0:RegExp|undefined)=>Object.entries(input).every(([key,value])=>!($re0??=new RegExp("^x-")).test(key)||Schema.is(Schema.toEncoded(Schema.String))(value)))(undefined)))',
       )
     })
 
@@ -183,7 +183,7 @@ describe('object', () => {
           false,
         ),
       ).toBe(
-        'Schema.StructWithRest(Schema.Struct({}),[Schema.Record(Schema.String,Schema.Unknown)]).check(Schema.makeFilter((input)=>Object.entries(input).every(([key,value])=>!new RegExp("^id_").test(key)||Schema.is(Schema.toEncoded(Schema.Number))(value))),Schema.makeFilter((input)=>Object.entries(input).every(([key,value])=>new RegExp("^id_").test(key)||Schema.is(Schema.toEncoded(Schema.String))(value))))',
+        'Schema.StructWithRest(Schema.Struct({}),[Schema.Record(Schema.String,Schema.Unknown)]).check(Schema.makeFilter((input)=>(($re0:RegExp|undefined)=>Object.entries(input).every(([key,value])=>!($re0??=new RegExp("^id_")).test(key)||Schema.is(Schema.toEncoded(Schema.Number))(value)))(undefined)),Schema.makeFilter((input)=>(($re0:RegExp|undefined)=>Object.entries(input).every(([key,value])=>($re0??=new RegExp("^id_")).test(key)||Schema.is(Schema.toEncoded(Schema.String))(value)))(undefined)))',
       )
     })
   })
@@ -266,7 +266,9 @@ describe('object', () => {
           'Schema',
           false,
         ),
-      ).toContain('Object.keys(input).every((key)=>new RegExp("^x-").test(key))')
+      ).toContain(
+        '(($re0:RegExp|undefined)=>Object.keys(input).every((key)=>($re0??=new RegExp("^x-")).test(key)))(undefined)',
+      )
     })
   })
 

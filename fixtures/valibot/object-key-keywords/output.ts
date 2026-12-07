@@ -25,12 +25,19 @@ export const KeyChecks = v.partial(
     letters: v.pipe(
       v.partial(v.looseObject({})),
       v.check((input) =>
-        Object.entries(input).every(
-          ([key, value]) =>
-            !new RegExp('^\\p{L}+$', 'u').test(key) || v.safeParse(v.string(), value).success,
+        (($re0: RegExp | undefined) =>
+          Object.entries(input).every(
+            ([key, value]) =>
+              !($re0 ??= new RegExp('^\\p{L}+$', 'u')).test(key) ||
+              v.safeParse(v.string(), value).success,
+          ))(undefined),
+      ),
+      v.check((input) =>
+        (($re0: RegExp | undefined) =>
+          Object.keys(input).every((key) => ($re0 ??= new RegExp('^\\p{L}+$', 'u')).test(key)))(
+          undefined,
         ),
       ),
-      v.check((input) => Object.keys(input).every((key) => new RegExp('^\\p{L}+$', 'u').test(key))),
     ),
   }),
 )

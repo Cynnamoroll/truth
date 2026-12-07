@@ -19,14 +19,20 @@ export const Backref = type({
     ).and({ '[/^(?<x>d)\\k<x>$/]': 'number' }),
   ).and(
     type('object').narrow((data, ctx) =>
-      Object.entries(data).every(
-        ([key, value]) =>
-          new RegExp('^(a)\\1$').test(key) ||
-          new RegExp('^(b)\\1$').test(key) ||
-          new RegExp('^(?<x>c)\\k<x>$').test(key) ||
-          new RegExp('^(?<x>d)\\k<x>$').test(key) ||
-          ctx.reject({ relativePath: [key], expected: 'removed', actual: '' }),
-      ),
+      ((
+        $re0: RegExp | undefined,
+        $re1: RegExp | undefined,
+        $re2: RegExp | undefined,
+        $re3: RegExp | undefined,
+      ) =>
+        Object.entries(data).every(
+          ([key, value]) =>
+            ($re0 ??= new RegExp('^(a)\\1$')).test(key) ||
+            ($re1 ??= new RegExp('^(b)\\1$')).test(key) ||
+            ($re2 ??= new RegExp('^(?<x>c)\\k<x>$')).test(key) ||
+            ($re3 ??= new RegExp('^(?<x>d)\\k<x>$')).test(key) ||
+            ctx.reject({ relativePath: [key], expected: 'removed', actual: '' }),
+        ))(undefined, undefined, undefined, undefined),
     ),
   ),
 })
