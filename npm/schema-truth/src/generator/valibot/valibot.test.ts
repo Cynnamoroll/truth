@@ -1619,3 +1619,15 @@ describe('an array default with 64-bit integer items (#265)', () => {
     ).toMatch(/,\[4n,5n\]\)$/u)
   })
 })
+
+describe('#217: an enum of strings and numbers on the wire', () => {
+  it('reads each text as its member, the default given as text', () => {
+    expect(
+      valibot({ type: 'string', enum: ['none', 1, 2, 'latest'], default: 1 }, 'Schema', false, {
+        paramIn: 'query',
+      }),
+    ).toBe(
+      'v.pipe(v.optional(v.pipe(v.string(),v.metadata({type:"string",enum:["none",1,2,"latest"]}),v.pipe(v.string(),v.transform((input)=>input==="1"?1:input==="2"?2:input),v.union([v.literal(\'none\'),v.literal(1),v.literal(2),v.literal(\'latest\')]))),"1"),v.metadata({default:1}))',
+    )
+  })
+})

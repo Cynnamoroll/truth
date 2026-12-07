@@ -2028,3 +2028,15 @@ describe('closed objects and untyped object messages (#369)', () => {
     expect(out).not.toContain('"D"')
   })
 })
+
+describe('#217: an enum of strings and numbers on the wire', () => {
+  it('reads each text as its member', () => {
+    expect(
+      arktype({ type: 'string', enum: ['none', 1, 2, 'latest'], default: 1 }, 'Schema', false, {
+        paramIn: 'query',
+      }),
+    ).toBe(
+      'type("string").pipe((data) => data==="1"?1:data==="2"?2:data).to("\'none\' | 1 | 2 | \'latest\'")',
+    )
+  })
+})

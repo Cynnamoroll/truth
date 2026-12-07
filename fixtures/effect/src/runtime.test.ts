@@ -915,6 +915,15 @@ describe('sibling-object-transform: a transforming combinator is parsed alone (#
   })
 })
 
+describe('wire-query: an enum of strings and numbers reads each text as its member (#217)', () => {
+  it.each([['1', 1], ['2', 2], ['none', 'none'], ['3', '3']])('reads %j as %j', (text, value) => {
+    expect(Schema.decodeUnknownSync(WireQuery)({ level: text }).level).toBe(value)
+  })
+  it('refuses a text no member spells', () => {
+    expect(() => Schema.decodeUnknownSync(WireQuery)({ level: '4' })).toThrow()
+  })
+})
+
 describe('additional-beside-allof: additionalProperties beside a combinator (#177)', () => {
   const passes = (value: unknown) => Result.isSuccess(decode(Closed, value))
   it.each([{ box: {} }, { box: { a: 'x', b: 'y' } }, { either: 'x' }, { either: { a: 1 } }, {}])(

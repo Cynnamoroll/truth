@@ -2451,3 +2451,15 @@ describe('object keywords beside a combinator with unevaluatedProperties: true (
     ).toContain('a:z.string().exactOptional()')
   })
 })
+
+describe('#217: an enum of strings and numbers on the wire', () => {
+  it('reads each text as its member', () => {
+    expect(
+      zod({ type: 'string', enum: ['none', 1, 2, 'latest'], default: 1 }, 'Schema', false, {
+        paramIn: 'query',
+      }),
+    ).toBe(
+      'z.preprocess((val)=>val==="1"?1:val==="2"?2:val,z.union([z.literal(\'none\'),z.literal(1),z.literal(2),z.literal(\'latest\')])).default(1)',
+    )
+  })
+})

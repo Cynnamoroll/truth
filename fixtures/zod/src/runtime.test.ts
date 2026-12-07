@@ -1198,3 +1198,12 @@ describe('allof-inner-default (#391)', () => {
     expect(passes({ p: { b: 1 } })).toBe(false)
   })
 })
+
+describe('wire-query: an enum of strings and numbers reads each text as its member (#217)', () => {
+  it.each([['1', 1], ['2', 2], ['none', 'none'], ['3', '3']])('reads %j as %j', (text, value) => {
+    expect(WireQuery.parse({ level: text }).level).toBe(value)
+  })
+  it('refuses a text no member spells', () => {
+    expect(WireQuery.safeParse({ level: '4' }).success).toBe(false)
+  })
+})
