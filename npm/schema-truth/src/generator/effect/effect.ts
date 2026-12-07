@@ -258,7 +258,8 @@ export function wholeValueMessage(inner: string, message: string) {
 }
 
 /**
- * An `allOf` with `patternProperties` or `unevaluatedProperties` beside it: the members'
+ * An `allOf`, `anyOf` or `oneOf` with `patternProperties` or `unevaluatedProperties` beside
+ * it (#381): the members'
  * structs strip what they do not declare, so the keys are checked on the input before it is
  * decoded — a key a pattern matches against that pattern's schema, a key no member
  * evaluates against `unevaluatedProperties`. `inner` as given when there is nothing to check.
@@ -418,6 +419,32 @@ function node(
   ) {
     return node(split, rootName, isEffect, options)
   }
+  // Beside an `anyOf` / `oneOf`, which no struct merge joins the node's keys into, the merge
+  // is kept and the key check runs on the input ahead of it (#381).
+  const [splitMember, splitCombinator] = split?.allOf ?? []
+  if (
+    split !== undefined &&
+    splitMember !== undefined &&
+    splitCombinator !== undefined &&
+    splitCombinator.allOf === undefined &&
+    checkOnlySplit(split, options?.definitions) === undefined
+  ) {
+    // The key check reads these, the names the split put on the combinator included; the
+    // union left decodes as a member of the merge.
+    const {
+      unevaluatedProperties: _unevaluated,
+      'x-unevaluatedProperties-message': _message,
+      patternProperties: _patterns,
+      'x-patternProperties-message': _patternMessage,
+      properties: _names,
+      ...open
+    } = splitCombinator
+    // The node's default and wrappers go around the key check, so a missing key still reads
+    // as optional with its default.
+    const { allOf: _members, ...outer } = split
+    const merged = node({ allOf: [splitMember, open] }, rootName, isEffect, options)
+    return effectWrap(objectKeysCheck(merged, splitCombinator, rootName, isEffect, options), outer)
+  }
   if (split !== undefined) {
     const { allOf: members = [], ...outer } = split
     const [objectMember, combinator] = members
@@ -491,7 +518,13 @@ function node(
     const oneOfMessage = schema['x-oneOf-message'] ?? schema['x-error-message']
     const expr = `Schema.Union([${schemas.join(',')}])`
     return effectWrap(
-      oneOfMessage ? `${expr}.annotate(${effectError(oneOfMessage)})` : expr,
+      objectKeysCheck(
+        oneOfMessage ? `${expr}.annotate(${effectError(oneOfMessage)})` : expr,
+        schema,
+        rootName,
+        isEffect,
+        options,
+      ),
       schema,
     )
   }
@@ -503,7 +536,13 @@ function node(
       schema['x-implication-message'] ?? schema['x-anyOf-message'] ?? schema['x-error-message']
     const expr = `Schema.Union([${schemas.join(',')}])`
     return effectWrap(
-      anyOfMessage ? `${expr}.annotate(${effectError(anyOfMessage)})` : expr,
+      objectKeysCheck(
+        anyOfMessage ? `${expr}.annotate(${effectError(anyOfMessage)})` : expr,
+        schema,
+        rootName,
+        isEffect,
+        options,
+      ),
       schema,
     )
   }

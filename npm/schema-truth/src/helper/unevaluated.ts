@@ -1,4 +1,5 @@
 import { DEFINITION_REF_PREFIXES } from '../constants/index.js'
+import { isRecord } from '../guard/index.js'
 import type { JSONSchema } from '../parser/index.js'
 import { isPatternMatch } from '../utils/index.js'
 import { regexConstructor, regexScope } from './regex.js'
@@ -87,6 +88,35 @@ export function isEvaluatedKeyExpression(
     ...evaluated.patterns.map((pattern) => `${regexes.name(pattern)}.test(${key})`),
   ]
   return checks.length > 0 ? checks.join('||') : undefined
+}
+
+/**
+ * Whether `member` is an `anyOf` / `oneOf` that a key check wraps (#381): with
+ * `unevaluatedProperties` or `patternProperties` beside it, it is emitted as a check on the
+ * input piped into the union, which a discriminated union cannot take as an option.
+ */
+export function isKeyCheckedUnion(member: JSONSchema) {
+  const { unevaluatedProperties: unevaluated, patternProperties: patterns } = member
+  // `true` or `{}` refuses nothing, so no check wraps the union for it.
+  const refuses =
+    unevaluated === false || (isRecord(unevaluated) && Object.keys(unevaluated).length > 0)
+  return (
+    (member.anyOf !== undefined || member.oneOf !== undefined) &&
+    (refuses || (patterns !== undefined && Object.keys(patterns).length > 0))
+  )
+}
+
+/**
+ * The emitted test that `key` is evaluated, inline: a lookup in the names, or a `RegExp`
+ * built in place per pattern, for a check with no scope to declare the patterns in. `false`
+ * when no key is evaluated.
+ */
+export function isEvaluatedKeyInline(evaluated: EvaluatedProperties, key: string) {
+  const checks = [
+    ...(evaluated.names.length > 0 ? [`${JSON.stringify(evaluated.names)}.includes(${key})`] : []),
+    ...evaluated.patterns.map((pattern) => `${regexConstructor(pattern)}.test(${key})`),
+  ]
+  return checks.length === 0 ? 'false' : checks.join('||')
 }
 
 /**

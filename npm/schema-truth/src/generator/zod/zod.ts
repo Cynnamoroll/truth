@@ -19,6 +19,7 @@ import {
   deepEqualExpression,
   discriminatedMembers,
   evaluatedProperties,
+  isKeyCheckedUnion,
   foldAllOfMembers,
   impliedWireType,
   isKeywordOnlyMember,
@@ -159,7 +160,8 @@ function forwardKeyIssues(message: string | undefined) {
 }
 
 /**
- * An `allOf` with `patternProperties` or `unevaluatedProperties` beside it: the members'
+ * An `allOf`, `anyOf` or `oneOf` with `patternProperties` or `unevaluatedProperties` beside
+ * it (#381): the members'
  * objects strip what they do not declare, so the keys are checked on the input before it
  * is parsed — a key a pattern matches against that pattern's schema, a key no member
  * evaluates against `unevaluatedProperties`. `inner` as given when there is nothing to check.
@@ -280,6 +282,8 @@ function node(
     // ZodIntersection (from allOf) is not compatible with discriminatedUnion, so
     // fall back to xor when oneOf contains a $ref or allOf member.
     const hasRefOrAllOf = schema.oneOf.some((s) => s.$ref !== undefined || s.allOf !== undefined)
+    // A union wrapped in its key check is no object a discriminated union can read (#381).
+    const isDiscriminable = !hasRefOrAllOf && !schema.oneOf.some(isKeyCheckedUnion)
     // A referenced member is held to the discriminator values that select it, so members
     // that overlap (subtypes of one base) do not both match.
     const discriminated = hasRefOrAllOf
@@ -300,12 +304,12 @@ function node(
     // The text `1` is both a number and a stringbool once coerced, so on the wire the
     // first member that reads it wins rather than every match failing the other.
     const z =
-      discriminator && !hasRefOrAllOf
+      discriminator && isDiscriminable
         ? `z.discriminatedUnion('${discriminator}',[${schemas.join(',')}]${errorPart})`
         : isWireCoerced
           ? `z.union([${schemas.join(',')}]${errorPart})`
           : `z.xor([${schemas.join(',')}]${errorPart})`
-    return zodWrap(z, schema)
+    return zodWrap(objectKeysCheck(z, schema, rootName, isZod, options), schema)
   }
 
   if (schema.anyOf) {
@@ -314,7 +318,16 @@ function node(
     const anyOfMessage =
       schema['x-implication-message'] ?? schema['x-anyOf-message'] ?? schema['x-error-message']
     const errorPart = zodErrorPart(anyOfMessage)
-    return zodWrap(`z.union([${schemas.join(',')}]${errorPart})`, schema)
+    return zodWrap(
+      objectKeysCheck(
+        `z.union([${schemas.join(',')}]${errorPart})`,
+        schema,
+        rootName,
+        isZod,
+        options,
+      ),
+      schema,
+    )
   }
 
   if (schema.allOf) {

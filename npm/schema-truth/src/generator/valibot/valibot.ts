@@ -41,6 +41,7 @@ import {
   wireNumericKind,
   withoutParameterSerialization,
   evaluatedProperties,
+  isKeyCheckedUnion,
   isEvaluatedKeyExpression,
   unlessEvaluated,
   discriminatedMembers,
@@ -137,7 +138,8 @@ function forwardKeyIssues(message: string | undefined) {
 }
 
 /**
- * An `allOf` with `patternProperties` or `unevaluatedProperties` beside it: the members'
+ * An `allOf`, `anyOf` or `oneOf` with `patternProperties` or `unevaluatedProperties` beside
+ * it (#381): the members'
  * objects strip what they do not declare, so the keys are checked on the input before it
  * is parsed — a key a pattern matches against that pattern's schema, a key no member
  * evaluates against `unevaluatedProperties`. `inner` as given when there is nothing to check.
@@ -326,6 +328,8 @@ function node(
     if (schema.oneOf.length === 0) return valibotWrap('v.any()', schema)
     const discriminator = schema.discriminator?.propertyName
     const hasRefOrAllOf = schema.oneOf.some((s) => s.$ref !== undefined || s.allOf !== undefined)
+    // A union wrapped in its key check is no object a discriminated union can read (#381).
+    const isDiscriminable = !hasRefOrAllOf && !schema.oneOf.some(isKeyCheckedUnion)
     // A referenced member is held to the discriminator values that select it, so members
     // that overlap (subtypes of one base) do not both match.
     const discriminated = hasRefOrAllOf
@@ -344,10 +348,10 @@ function node(
     const oneOfMessage = schema['x-oneOf-message'] ?? schema['x-error-message']
     const errorPart = valibotErrorPart(oneOfMessage)
     const expr =
-      discriminator && !hasRefOrAllOf
+      discriminator && isDiscriminable
         ? `v.variant('${discriminator}',[${schemas.join(',')}]${errorPart})`
         : `v.union([${schemas.join(',')}]${errorPart})`
-    return valibotWrap(expr, schema)
+    return valibotWrap(objectKeysCheck(expr, schema, rootName, isValibot, options), schema)
   }
 
   if (schema.anyOf) {
@@ -356,7 +360,16 @@ function node(
     const anyOfMessage =
       schema['x-implication-message'] ?? schema['x-anyOf-message'] ?? schema['x-error-message']
     const errorPart = valibotErrorPart(anyOfMessage)
-    return valibotWrap(`v.union([${schemas.join(',')}]${errorPart})`, schema)
+    return valibotWrap(
+      objectKeysCheck(
+        `v.union([${schemas.join(',')}]${errorPart})`,
+        schema,
+        rootName,
+        isValibot,
+        options,
+      ),
+      schema,
+    )
   }
 
   if (schema.allOf) {
