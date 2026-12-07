@@ -83,7 +83,7 @@ export function methodChain(base: string, bounds: readonly NumericBound[]) {
 }
 
 /** A message, with an empty one read as none, as `hasPerKeywordMessage` reads it (#341). */
-function message(text: string | undefined) {
+export function nonEmptyMessage(text: string | undefined) {
   return text === '' ? undefined : text
 }
 
@@ -94,12 +94,12 @@ function message(text: string | undefined) {
 export function numericNarrows(schema: JSONSchema, nodeMessage: string | undefined) {
   // `ctx.mustBe` writes "must be " ahead of the default, so the default names only the
   // requirement, as ArkType's own messages do (#326).
-  const minMessage = message(schema['x-minimum-message'])
-  const maxMessage = message(schema['x-maximum-message'])
-  const exclusiveMinimumMessage = message(schema['x-exclusiveMinimum-message'])
-  const exclusiveMaximumMessage = message(schema['x-exclusiveMaximum-message'])
-  const multipleOfMessage = message(schema['x-multipleOf-message'])
-  const errorMessage = message(nodeMessage)
+  const minMessage = nonEmptyMessage(schema['x-minimum-message'])
+  const maxMessage = nonEmptyMessage(schema['x-maximum-message'])
+  const exclusiveMinimumMessage = nonEmptyMessage(schema['x-exclusiveMinimum-message'])
+  const exclusiveMaximumMessage = nonEmptyMessage(schema['x-exclusiveMaximum-message'])
+  const multipleOfMessage = nonEmptyMessage(schema['x-multipleOf-message'])
+  const errorMessage = nonEmptyMessage(nodeMessage)
   const narrows: string[] = []
   if (schema.minimum !== undefined && schema.exclusiveMinimum !== true) {
     const msg = minMessage ?? errorMessage ?? `at least ${schema.minimum}`
@@ -155,7 +155,7 @@ export function numericNarrows(schema: JSONSchema, nodeMessage: string | undefin
  */
 export function fractionalStepNarrow(schema: JSONSchema, errorMessage: string | undefined) {
   if (!isFractionalStep(schema.multipleOf)) return ''
-  const msg = errorMessage ?? `a multiple of ${schema.multipleOf}`
+  const msg = nonEmptyMessage(errorMessage) ?? `a multiple of ${schema.multipleOf}`
   return `.narrow((data, ctx) => ${fractionalMultipleOfTest('data', schema.multipleOf)} || ctx.mustBe(${JSON.stringify(msg)}))`
 }
 
@@ -188,7 +188,7 @@ export function numberMorph(guard: 'isFinite' | 'isSafeInteger', expected: strin
  * `.narrow()` chain instead.
  */
 export function number(schema: JSONSchema) {
-  const errorMessage = schema['x-error-message'] ?? schema['x-required-message']
+  const errorMessage = nonEmptyMessage(schema['x-error-message']) ?? schema['x-required-message']
   const describe = errorMessage ? `.describe(${JSON.stringify(errorMessage)})` : ''
   const isFloat32 = schema.format === 'float' || schema.format === 'float32'
   const range = rangeConstraints(isFloat32 ? 'float32' : undefined)
