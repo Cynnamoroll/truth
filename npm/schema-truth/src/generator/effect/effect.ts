@@ -42,6 +42,8 @@ import {
   additionalBesideCombinator,
   objectBesideCombinator,
   checkOnlySplit,
+  combinatorWithObjectKeys,
+  keepsUnevaluated,
 } from '../../helper/index.js'
 import type { EffectWrapOptions } from '../../helper/index.js'
 import { regexScope, withRegex } from '../../helper/regex.js'
@@ -316,8 +318,13 @@ function node(
   // declare; the combinator then decodes the value, its defaults and transforms included.
   const split = objectBesideCombinator(schema, options?.definitions)
   // A combinator that only checks merges with the object member, sibling keys and defaults
-  // kept, as an `allOf` does (#261).
-  if (split !== undefined && checkOnlySplit(split, options?.definitions) === undefined) {
+  // kept, as an `allOf` does (#261). One that keeps `unevaluatedProperties` refuses a key on
+  // the input it decodes, which `Schema.is` on a merged member never reads (#321).
+  if (
+    split !== undefined &&
+    checkOnlySplit(split, options?.definitions) === undefined &&
+    !keepsUnevaluated(split)
+  ) {
     return node(split, rootName, isEffect, options)
   }
   if (split !== undefined) {
@@ -325,7 +332,11 @@ function node(
     const [objectMember, combinator] = members
     if (objectMember !== undefined && combinator !== undefined) {
       const check = node(objectMember, rootName, isEffect, options)
-      const decoded = node(combinator, rootName, isEffect, options)
+      // Only the combinator is decoded, so the keys the node names join it where they can.
+      const joined = keepsUnevaluated(split)
+        ? combinatorWithObjectKeys(split, options?.definitions)
+        : undefined
+      const decoded = node(joined ?? combinator, rootName, isEffect, options)
       return effectWrap(
         `Schema.Unknown.check(Schema.makeFilter((input)=>Schema.is(Schema.toEncoded(${check}))(input))).pipe(Schema.decodeTo(${decoded}))`,
         outer,
@@ -386,7 +397,7 @@ function node(
         `Schema.Struct({${makeOwnKey(discriminated.propertyName)}:${literal}})`,
       ])
     })
-    const oneOfMessage = schema['x-oneOf-message']
+    const oneOfMessage = schema['x-oneOf-message'] ?? schema['x-error-message']
     const expr = `Schema.Union([${schemas.join(',')}])`
     return effectWrap(
       oneOfMessage ? `${expr}.annotate(${effectError(oneOfMessage)})` : expr,
@@ -397,7 +408,8 @@ function node(
   if (schema.anyOf) {
     if (schema.anyOf.length === 0) return effectWrap('Schema.Unknown', schema)
     const schemas = schema.anyOf.map((s) => effect(s, rootName, isEffect, options))
-    const anyOfMessage = schema['x-implication-message'] ?? schema['x-anyOf-message']
+    const anyOfMessage =
+      schema['x-implication-message'] ?? schema['x-anyOf-message'] ?? schema['x-error-message']
     const expr = `Schema.Union([${schemas.join(',')}])`
     return effectWrap(
       anyOfMessage ? `${expr}.annotate(${effectError(anyOfMessage)})` : expr,

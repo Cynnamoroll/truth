@@ -15,6 +15,7 @@ import {
   isNullTypeMember,
   isRootRef,
   isShapelessMember,
+  isRecord,
   isStringWireLocation,
   isUntypedObjectCheck,
 } from '../../guard/index.js'
@@ -31,6 +32,8 @@ import {
   discriminatedMembers,
   untypedObjectSchema,
   objectBesideCombinator,
+  combinatorTakesObjectsOnly,
+  hasRestrictiveUnevaluated,
 } from '../../helper/index.js'
 import type { SchemaDefinitions } from '../../helper/index.js'
 import { typeboxDefaultOpt, typeboxMetaOpts, typeboxRefOpt } from '../../helper/meta.js'
@@ -398,7 +401,7 @@ export function typebox(
   options?: TypeboxOptions,
 ): string {
   // Object keywords beside a combinator hold the keys the node names.
-  const split = objectBesideCombinator(schema, options?.definitions)
+  const split = objectBesideCombinator(schema, options?.definitions, true)
   if (split !== undefined) return typebox(split, rootName, isTypebox, options)
   const isStringWireParam = isStringWireLocation(options?.paramIn) && schema['x-coerce'] !== false
   const readonly = (v: string) => (options?.readonly ? `Type.Readonly(${v})` : v)
@@ -476,7 +479,7 @@ export function typebox(
         'Type.Union',
         `[${schemas.join(',')}]`,
         schema,
-        messageOpt(schema['x-oneOf-message']),
+        messageOpt(schema['x-oneOf-message'] ?? schema['x-error-message']),
         hostRef,
         definitions,
       ),
@@ -490,7 +493,8 @@ export function typebox(
       return typeboxWrap(tbPrim('Type.Any', schema, [], hostRef), schema)
     }
     const schemas = schema.anyOf.map((s) => typebox(s, rootName, isTypebox, childOptions))
-    const anyOfMessage = schema['x-implication-message'] ?? schema['x-anyOf-message']
+    const anyOfMessage =
+      schema['x-implication-message'] ?? schema['x-anyOf-message'] ?? schema['x-error-message']
     return typeboxWrap(
       tbComp(
         'Type.Union',
@@ -511,18 +515,43 @@ export function typebox(
     }
     const nullable = isNullable(schema) || schema.allOf.some(isNullTypeMember)
     const defaultValue = schema.allOf.find(isDefaultOnlyMember)?.default
-    const schemas = foldAllOfMembers(
-      schema.allOf.filter((s) => !isShapelessMember(s)),
-      isStringWireParam,
-    ).map((s) =>
-      isKeywordOnlyMember(s) ? keywordSchema(s) : typebox(s, rootName, isTypebox, childOptions),
-    )
+    const unevaluated = schema.unevaluatedProperties
+    // TypeBox evaluates `unevaluatedProperties` against the intersection's members only, so
+    // the keys the node's own `properties` name join it as a member of their own (#321).
+    // Only beside a member that takes objects alone, as the member refuses any other value;
+    // a key with no schema of its own is `Type.Unknown()`, which leaves its static type as
+    // the other members give it.
+    const { properties } = schema
+    const ownProperties =
+      properties !== undefined &&
+      hasRestrictiveUnevaluated(schema) &&
+      combinatorTakesObjectsOnly({ allOf: schema.allOf }, definitions)
+        ? [
+            `Type.Object({${Object.entries(properties)
+              .map(([key, value]) => {
+                const isEmpty = isRecord(value) && Object.keys(value).length === 0
+                const inner = isEmpty
+                  ? 'Type.Unknown()'
+                  : typebox(value, rootName, isTypebox, childOptions)
+                return `${makeOwnKey(key)}:Type.Optional(${inner})`
+              })
+              .join(',')}})`,
+          ]
+        : []
+    const schemas = [
+      ...foldAllOfMembers(
+        schema.allOf.filter((s) => !isShapelessMember(s)),
+        isStringWireParam,
+      ).map((s) =>
+        isKeywordOnlyMember(s) ? keywordSchema(s) : typebox(s, rootName, isTypebox, childOptions),
+      ),
+      ...ownProperties,
+    ]
     if (schemas.length === 0) {
       return typeboxWrap(tbPrim('Type.Any', schema, [], hostRef), { ...schema, nullable })
     }
     // TypeBox evaluates `patternProperties` and `unevaluatedProperties` across the
     // intersection itself.
-    const unevaluated = schema.unevaluatedProperties
     const patternOpt =
       schema.patternProperties === undefined
         ? []
