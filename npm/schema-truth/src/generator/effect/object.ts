@@ -9,12 +9,14 @@ import {
 import {
   effectPreprocess,
   evaluatedObjectKeysCheck,
+  isOptionalByDefault,
   objectEvaluatedKeys,
   ownProperties,
   propertyEmitOptions,
   propertyNamesKeyCheck,
   withoutShadowedUnevaluated,
 } from '../../helper/index.js'
+import type { SchemaDefinitions } from '../../helper/index.js'
 import { withRegex } from '../../helper/regex.js'
 import type { EmitOptions } from '../../options/index.js'
 import type { JSONSchema } from '../../parser/index.js'
@@ -30,6 +32,18 @@ import { effect, wholeValueMessage } from './effect.js'
  * `maxProperties`, `propertyNames`, `patternProperties`, `dependentRequired`)
  * become `Schema.makeFilter(...)` filters passed to the schema's `.check(...)`.
  */
+/**
+ * Whether a property's own emitter fills its key with a default (#391): a kept `default` or
+ * a default-only `allOf` member, on the property or on an `allOf` member of it, which the
+ * member's emitter carries out. A default on a field inside it does not count.
+ */
+function hasOwnDefaultOf(schema: JSONSchema, definitions?: SchemaDefinitions): boolean {
+  return (
+    isOptionalByDefault(schema, definitions) ||
+    (schema.allOf ?? []).some((member) => hasOwnDefaultOf(member, definitions))
+  )
+}
+
 export function object(
   input: JSONSchema,
   rootName: string,
@@ -141,8 +155,11 @@ export function object(
       const safeKey = makeOwnKey(key)
       const isRequired = required.has(key)
       // `Schema.withDecodingDefault` already makes the encoded key optional, so
-      // a defaulted property must not be wrapped again.
-      const hasDecodingDefault = parsed.includes('Schema.withDecodingDefault')
+      // a defaulted property must not be wrapped again. Only the property's own default
+      // (a kept one beside it, or a default-only `allOf` member) does; one an inner field
+      // carries does not, so the property's optionality follows `required` (#391).
+      const hasOwnDefault = hasOwnDefaultOf(propSchema, options?.definitions)
+      const hasDecodingDefault = hasOwnDefault && parsed.includes('Schema.withDecodingDefault')
       // An optional property may be left out, not set to `undefined`: JSON has no
       // `undefined`, so `Schema.optionalKey` (`a?: T`, as Zod's `.exactOptional()`) and not
       // `Schema.optional` (`a?: T | undefined`).
