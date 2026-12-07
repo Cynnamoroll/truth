@@ -1669,3 +1669,87 @@ describe('#292: a default on an enum member no wire text reads as', () => {
     expect(valibot(schema, 'Schema', false, options)).toBe(expected)
   })
 })
+
+describe('#406: a default in an allOf member of its own on the wire', () => {
+  const options: EmitOptions = {
+    paramIn: 'query',
+    definitions: {
+      Level: { type: 'string', enum: ['1', 1, 2] },
+      Count: { type: 'integer', 'x-coerce': false },
+      Nullable: { anyOf: [{ type: 'integer', 'x-coerce': false }, { type: 'null' }] },
+      Anything: {},
+    },
+  }
+  const integerReader =
+    "v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:'integer'}),v.transform((input)=>globalThis.Number(input)),v.number(),v.safeInteger())"
+  it.each<[JSONSchema, string]>([
+    // `v.optional` feeds the default through the members, which read text, so it is written as
+    // its text and documented as the value, as a default beside the `allOf` is.
+    [
+      { allOf: [{ type: 'integer' }, { default: 1 }] },
+      `v.pipe(v.optional(${integerReader},"1"),v.metadata({default:1}))`,
+    ],
+    [
+      { allOf: [{ type: 'boolean' }, { type: 'null' }, { default: true }] },
+      'v.pipe(v.optional(v.nullable(v.pipe(v.string(),v.metadata({type:"boolean"}),v.pipe(v.string(),v.regex(/^(?:true|1|yes|on|y|enabled|false|0|no|off|n|disabled)$/i),v.transform((input)=>/^(?:true|1|yes|on|y|enabled)$/i.test(input))))),"true"),v.metadata({default:true}))',
+    ],
+    // A 64-bit integer has no JSON value to document.
+    [
+      { allOf: [{ type: 'integer', format: 'int64' }, { default: 1 }] },
+      'v.optional(v.pipe(v.string(),v.metadata({type:"integer",format:"int64"}),v.pipe(v.string(),v.regex(/^-?\\d+$/),v.transform((input)=>globalThis.BigInt(input)),v.minValue(-9223372036854775808n),v.maxValue(9223372036854775807n))),"1")',
+    ],
+    // The members read the text whatever `x-coerce` the `allOf` itself carries; a member that
+    // reads the value (`x-coerce: false`), itself or through a `$ref`, takes the value.
+    [
+      { allOf: [{ type: 'integer' }, { default: 1 }], 'x-coerce': false },
+      `v.pipe(v.optional(${integerReader},"1"),v.metadata({default:1}))`,
+    ],
+    [
+      { allOf: [{ type: 'integer', 'x-coerce': false }, { default: 1 }] },
+      'v.optional(v.pipe(v.number(),v.integer()),1)',
+    ],
+    [{ allOf: [{ $ref: '#/$defs/Count' }, { default: 1 }] }, 'v.optional(CountSchema,1)'],
+    [{ allOf: [{ $ref: '#/$defs/Nullable' }, { default: 1 }] }, 'v.optional(NullableSchema,1)'],
+    // An array's items read its elements, whatever `x-coerce` the array itself carries.
+    [
+      {
+        allOf: [{ type: 'array', items: { type: 'integer', 'x-coerce': false } }, { default: [1] }],
+      },
+      'v.optional(v.pipe(v.unknown(),v.metadata({type:"array",items:{type:"integer"}}),v.transform((input)=>(input===undefined||globalThis.Array.isArray(input)?input:[input])),v.array(v.pipe(v.number(),v.integer()))),[1])',
+    ],
+    [
+      {
+        allOf: [{ type: 'array', items: { type: 'integer' }, 'x-coerce': false }, { default: [1] }],
+      },
+      `v.pipe(v.optional(v.pipe(v.unknown(),v.transform((input)=>(input===undefined||globalThis.Array.isArray(input)?input:[input])),v.array(${integerReader})),["1"]),v.metadata({default:[1]}))`,
+    ],
+    // A keyword member reads text where it is given the type its keywords imply, and takes any
+    // value where it stays a check (`x-coerce: false` on the `allOf`). With no member reading
+    // text, nothing reads it back, so the default is the value, as in Zod and Effect.
+    [
+      { allOf: [{ minimum: 1 }, { default: 1 }] },
+      'v.pipe(v.optional(v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$/),v.metadata({type:\'number\',minimum:1}),v.transform((input)=>globalThis.Number(input)),v.number(),v.finite(),v.minValue(1)),"1"),v.metadata({default:1}))',
+    ],
+    [
+      { allOf: [{ minimum: 1 }, { default: 1 }], 'x-coerce': false },
+      "v.optional(v.pipe(v.any(),v.check((input) => (typeof input !== 'number' && typeof input !== 'bigint' || input >= 1))),1)",
+    ],
+    [{ allOf: [{ $ref: '#/$defs/Anything' }, { default: 1 }] }, 'v.optional(AnythingSchema,1)'],
+    // A definition the options don't hold (oas-truth passes none) is not known to read text.
+    [{ allOf: [{ $ref: '#/$defs/Missing' }, { default: 1 }] }, 'v.optional(MissingSchema,1)'],
+    // A member no wire text reads as is given as itself (#292); one a text reads as, as its text.
+    [{ allOf: [{ $ref: '#/$defs/Level' }, { default: 1 }] }, 'v.optional(LevelSchema,1)'],
+    [
+      { allOf: [{ $ref: '#/$defs/Level' }, { default: 2 }] },
+      'v.pipe(v.optional(LevelSchema,"2"),v.metadata({default:2}))',
+    ],
+  ])('valibot(%o) -> %s', (schema, expected) => {
+    expect(valibot(schema, 'Schema', false, options)).toBe(expected)
+  })
+
+  it('keeps the value off the wire', () => {
+    expect(valibot({ allOf: [{ type: 'integer' }, { default: 1 }] })).toBe(
+      'v.optional(v.pipe(v.number(),v.integer()),1)',
+    )
+  })
+})

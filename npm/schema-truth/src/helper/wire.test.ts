@@ -8,6 +8,7 @@ import {
   mixedWireTexts,
   shadowedWireMemberComments,
   stringboolPatternText,
+  wireInputOf,
 } from './wire.js'
 
 describe('stringboolPatternText', () => {
@@ -164,5 +165,51 @@ describe('isShadowedWireDefault (#292)', () => {
     [{ $ref: '#/$defs/Missing', default: 1 }, false],
   ])('%j → %j', (schema, expected) => {
     expect(isShadowedWireDefault(schema, definitions)).toBe(expected)
+  })
+})
+
+describe('wireInputOf (#406)', () => {
+  const definitions = {
+    Count: { type: 'integer', 'x-coerce': false },
+    Alias: { $ref: '#/$defs/Count' },
+    Text: { type: 'integer' },
+    Nullable: { anyOf: [{ type: 'integer', 'x-coerce': false }, { type: 'null' }] },
+    Anything: {},
+    Loop: { $ref: '#/$defs/Loop' },
+  } satisfies { readonly [name: string]: JSONSchema }
+  it.each<[JSONSchema[], string]>([
+    // A reader of its own takes text, also one a keyword implies; `x-coerce: false` the value.
+    [[{ type: 'integer' }], 'text'],
+    [[{ type: 'string', enum: ['a', 1] }], 'text'],
+    [[{ minimum: 1 }], 'text'],
+    [[{ type: 'integer', 'x-coerce': false }], 'value'],
+    // Through a reference, a chain of them, or a combinator's members.
+    [[{ $ref: '#/$defs/Text' }], 'text'],
+    [[{ $ref: '#/$defs/Count' }], 'value'],
+    [[{ $ref: '#/$defs/Alias' }], 'value'],
+    [[{ $ref: '#/$defs/Nullable' }], 'value'],
+    [[{ allOf: [{ type: 'integer' }, { type: 'integer', 'x-coerce': false }] }], 'value'],
+    [[{ oneOf: [{ type: 'integer' }, { type: 'boolean' }] }], 'text'],
+    // A `$ref` and a combinator read through what they hold, whatever `x-coerce` sits beside them.
+    [[{ allOf: [{ type: 'integer' }], 'x-coerce': false }], 'text'],
+    [[{ $ref: '#/$defs/Text', 'x-coerce': false }], 'text'],
+    // An array's elements are read by its items, also when the array carries `x-coerce: false`.
+    [[{ type: 'array', items: { type: 'integer' } }], 'text'],
+    [[{ type: 'array', items: { type: 'integer' }, 'x-coerce': false }], 'text'],
+    [[{ type: 'array', items: { type: 'integer', 'x-coerce': false } }], 'value'],
+    [[{ type: 'array', prefixItems: [{ type: 'integer' }] }], 'text'],
+    [[{ type: 'array' }], 'any'],
+    // Nodes given the same input: the value when one takes it, else the text when one reads it.
+    [[{ type: 'integer' }, { type: 'integer', 'x-coerce': false }], 'value'],
+    [[{ type: 'integer' }, { description: 'x' }], 'text'],
+    // No reader of its own, a definition that isn't there, or a cycle: anything.
+    [[{}], 'any'],
+    [[{ description: 'x' }], 'any'],
+    [[{ $ref: '#/$defs/Anything' }], 'any'],
+    [[{ $ref: '#/$defs/Missing' }], 'any'],
+    [[{ $ref: '#/$defs/Loop' }], 'any'],
+    [[], 'any'],
+  ])('%j → %s', (nodes, expected) => {
+    expect(wireInputOf(nodes, definitions)).toBe(expected)
   })
 })
