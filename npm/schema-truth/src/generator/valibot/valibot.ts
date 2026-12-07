@@ -41,6 +41,8 @@ import {
   wireNumericKind,
   mixedWireTexts,
   mixedWireRead,
+  isShadowedWireDefault,
+  shadowedWireMembers,
   withoutParameterSerialization,
   evaluatedProperties,
   isKeyCheckedUnion,
@@ -248,6 +250,10 @@ function node(
   }
   const isStringWireParam = isStringWireLocation(options?.paramIn)
   const isWireCoerced = isStringWireParam && schema['x-coerce'] !== false
+  // `v.optional` feeds its default through the schema. A default no wire text reads back as
+  // (an enum member a string member spells, #292) is given as the member, which the enum's
+  // reader lets through.
+  const isTypedDefault = isWireCoerced && isShadowedWireDefault(schema, options.definitions)
   const codeExtOpts: ValibotWrapOptions =
     options?.unsafeCodeExtensions === true ? { unsafeCodeExtensions: true } : {}
   // On the wire every node's input is text, so its default is spelled as text, and the
@@ -259,10 +265,15 @@ function node(
   const valibotWrap = (
     valibotStr: string,
     s: JSONSchema,
-    extra?: { readonly nullSchema?: boolean; readonly documented?: boolean },
+    extra?: {
+      readonly nullSchema?: boolean
+      readonly documented?: boolean
+      readonly typedDefault?: boolean
+    },
   ) =>
     _valibotWrap(valibotStr, s, {
       ...(extra?.nullSchema === true && { nullSchema: true }),
+      ...(extra?.typedDefault === true && { typedDefault: true }),
       ...codeExtOpts,
       ...wireOptions(s),
       ...(isWireCoerced &&
@@ -301,7 +312,13 @@ function node(
     if (isWireCoerced && values.every((v) => typeof v === 'boolean')) return stringboolItems('')
     const texts = isWireCoerced ? mixedWireTexts(values) : undefined
     if (texts !== undefined && texts.length > 0) {
-      return ['v.string()', `v.transform((input)=>${mixedWireRead(texts, 'input')})`]
+      // A member no text reads as can only arrive as itself, as a default given beside the
+      // enum, beside a `$ref` to it or on an `allOf` or union holding it does, so the read
+      // takes it too.
+      return [
+        shadowedWireMembers(values).length > 0 ? 'v.unknown()' : 'v.string()',
+        `v.transform((input)=>${mixedWireRead(texts, 'input')})`,
+      ]
     }
     return undefined
   }
@@ -320,7 +337,7 @@ function node(
     if (schema.type === 'array' && items?.$ref) {
       return `v.array(${valibotWrap(ref(items), items)})`
     }
-    return valibotWrap(ref(schema), schema)
+    return valibotWrap(ref(schema), schema, { typedDefault: isTypedDefault })
   }
 
   // On the wire a value is text whatever its schema, so a typeless constraint says which
@@ -357,7 +374,9 @@ function node(
       discriminator && isDiscriminable
         ? `v.variant('${discriminator}',[${schemas.join(',')}]${errorPart})`
         : `v.union([${schemas.join(',')}]${errorPart})`
-    return valibotWrap(objectKeysCheck(expr, schema, rootName, isValibot, options), schema)
+    return valibotWrap(objectKeysCheck(expr, schema, rootName, isValibot, options), schema, {
+      typedDefault: isTypedDefault,
+    })
   }
 
   if (schema.anyOf) {
@@ -375,6 +394,7 @@ function node(
         options,
       ),
       schema,
+      { typedDefault: isTypedDefault },
     )
   }
 
@@ -405,7 +425,7 @@ function node(
       const withNullable = nullable ? `v.nullable(${checked})` : checked
       return `v.optional(${withNullable},${jsLiteral(defaultValue)})`
     }
-    return valibotWrap(checked, { ...schema, nullable })
+    return valibotWrap(checked, { ...schema, nullable }, { typedDefault: isTypedDefault })
   }
 
   if (schema.not) {
@@ -459,12 +479,17 @@ function node(
   if (schema.enum) {
     const values = schema.enum.filter((value) => value !== null)
     const input = values.length > 0 ? literalInput(values) : undefined
-    if (input === undefined) return valibotWrap(_enum(enumWithoutWrappedNull(schema)), schema)
+    if (input === undefined) {
+      return valibotWrap(_enum(enumWithoutWrappedNull(schema)), schema, {
+        typedDefault: isTypedDefault,
+      })
+    }
     // `null` is matched ahead of the coercion, which would read it as `0` or `false`.
     const hasNull = values.length < schema.enum.length
     const piped = prependPipe(input, _enum({ ...schema, enum: values }))
     return valibotWrap(hasNull && !isNullable(schema) ? `v.nullable(${piped})` : piped, schema, {
       documented: !hasNull && isSelfDocumented(input),
+      typedDefault: isTypedDefault,
     })
   }
   if (schema.properties) {
