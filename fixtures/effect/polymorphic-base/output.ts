@@ -33,7 +33,18 @@ const KafkaConnection: Schema.Schema<_KafkaConnection> = (() => {
               (value) =>
                 typeof value === 'object' && value !== null && !globalThis.Array.isArray(value),
             )
-              ? globalThis.Object.assign({}, ...values)
+              ? values.reduce((out, value) => {
+                  const source = value as { readonly [key: PropertyKey]: unknown }
+                  for (const k of globalThis.Reflect.ownKeys(source))
+                    if (globalThis.Object.prototype.propertyIsEnumerable.call(source, k))
+                      globalThis.Object.defineProperty(out, k, {
+                        value: source[k],
+                        enumerable: true,
+                        writable: true,
+                        configurable: true,
+                      })
+                  return out
+                }, {})
               : values[0]
             return isAll(merged)
               ? Effect.succeed(merged)
@@ -78,7 +89,18 @@ const Connection: Schema.Schema<_Connection> = Schema.StructWithRest(
                         value !== null &&
                         !globalThis.Array.isArray(value),
                     )
-                      ? globalThis.Object.assign({}, ...values)
+                      ? values.reduce((out, value) => {
+                          const source = value as { readonly [key: PropertyKey]: unknown }
+                          for (const k of globalThis.Reflect.ownKeys(source))
+                            if (globalThis.Object.prototype.propertyIsEnumerable.call(source, k))
+                              globalThis.Object.defineProperty(out, k, {
+                                value: source[k],
+                                enumerable: true,
+                                writable: true,
+                                configurable: true,
+                              })
+                          return out
+                        }, {})
                       : values[0]
                     return isAll(merged)
                       ? Effect.succeed(merged)
@@ -110,7 +132,18 @@ const Connection: Schema.Schema<_Connection> = Schema.StructWithRest(
                         value !== null &&
                         !globalThis.Array.isArray(value),
                     )
-                      ? globalThis.Object.assign({}, ...values)
+                      ? values.reduce((out, value) => {
+                          const source = value as { readonly [key: PropertyKey]: unknown }
+                          for (const k of globalThis.Reflect.ownKeys(source))
+                            if (globalThis.Object.prototype.propertyIsEnumerable.call(source, k))
+                              globalThis.Object.defineProperty(out, k, {
+                                value: source[k],
+                                enumerable: true,
+                                writable: true,
+                                configurable: true,
+                              })
+                          return out
+                        }, {})
                       : values[0]
                     return isAll(merged)
                       ? Effect.succeed(merged)
