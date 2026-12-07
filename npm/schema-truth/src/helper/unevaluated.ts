@@ -1,7 +1,9 @@
 import { DEFINITION_REF_PREFIXES } from '../constants/index.js'
 import type { JSONSchema } from '../parser/index.js'
+import { isPatternMatch } from '../utils/index.js'
 import { regexConstructor, regexScope } from './regex.js'
 import type { RegexScope } from './regex.js'
+import { isOptionalByDefault } from './schema.js'
 import type { SchemaDefinitions } from './schema.js'
 
 /** The property names and `patternProperties` patterns a schema evaluates. */
@@ -233,6 +235,13 @@ function isEmptyBranch(evaluated: BranchEvaluated) {
   return evaluated !== 'all' && evaluated.names.length === 0 && evaluated.patterns.length === 0
 }
 
+/** The string names of a `required` list; anything else names none. */
+function requiredNames(required: unknown): readonly string[] {
+  return Array.isArray(required)
+    ? required.filter((name): name is string => typeof name === 'string')
+    : []
+}
+
 /** The keys an object's own key check reads, branch by branch ({@link ObjectEvaluatedKeys}). */
 export function objectEvaluatedKeys(
   schema: JSONSchema,
@@ -248,12 +257,26 @@ export function objectEvaluatedKeys(
   // The key check reads the parsed value, which holds a property's `default` whether or not
   // the input sent it, so a branch whose condition reads a defaulted property cannot tell
   // whether it applies: its keys are left unevaluated, which refuses rather than accepts.
+  // A default the property's emitter keeps (its own, or an `allOf` default-only member's),
+  // or a Zod `x-prefault`, fills the key in.
   const isDefaulted = (key: string) => {
     const property = schema.properties?.[key]
-    return typeof property === 'object' && property.default !== undefined
+    return (
+      typeof property === 'object' &&
+      (isOptionalByDefault(property, definitions) || property['x-prefault'] !== undefined)
+    )
   }
+  const defaultedNames = Object.keys(schema.properties ?? {}).filter(isDefaulted)
+  // The keys `if` declares, those its patterns match, and those it requires all read the
+  // parsed value (#272).
   const ifReadsDefault =
-    typeof schema.if === 'object' && Object.keys(schema.if.properties ?? {}).some(isDefaulted)
+    typeof schema.if === 'object' &&
+    ([...Object.keys(schema.if.properties ?? {}), ...requiredNames(schema.if.required)].some(
+      isDefaulted,
+    ) ||
+      Object.keys(schema.if.patternProperties ?? {}).some((pattern) =>
+        defaultedNames.some((name) => isPatternMatch(pattern, name)),
+      ))
   // `then` and `else` do nothing without an `if`.
   const conditional =
     schema.if === undefined || ifReadsDefault
