@@ -63,6 +63,37 @@ describe('makeCyclicType', () => {
     )
   })
 
+  it.each([
+    ['int64', 'bigint'],
+    ['uint64', 'bigint'],
+    ['bigint', 'bigint'],
+    ['int32', 'number'],
+    [undefined, 'number'],
+  ])(
+    'reads an integer of format %s as %s, and a number of that format as number',
+    (format, expected) => {
+      expect(
+        makeCyclicType(
+          'Node',
+          'NodeType',
+          {
+            type: 'object',
+            properties: {
+              size: { type: 'integer', ...(format !== undefined && { format }) },
+              ratio: { type: 'number', ...(format !== undefined && { format }) },
+              sizes: { type: 'array', items: { type: ['integer', 'null'], format } },
+              child: ref('Node'),
+            },
+          } as never,
+          infer,
+          false,
+        ),
+      ).toBe(
+        `type NodeType={"size"?:${expected};"ratio"?:number;"sizes"?:((${expected}|null))[];"child"?:NodeType}`,
+      )
+    },
+  )
+
   it('marks properties and arrays readonly', () => {
     expect(
       makeCyclicType(
@@ -76,6 +107,26 @@ describe('makeCyclicType', () => {
         true,
       ),
     ).toBe('type NodeType={readonly "children"?:readonly (NodeType)[]}')
+  })
+
+  it('keeps named fields precise without applying the rest value type to them', () => {
+    expect(
+      makeCyclicType(
+        'Node',
+        'NodeType',
+        {
+          type: 'object',
+          required: ['empty'],
+          properties: { empty: { type: 'boolean' }, parent: { $ref: '#/components/schemas/Node' } },
+          additionalProperties: { type: 'array', items: { type: 'string' } },
+        },
+        infer,
+        true,
+        { optionalUndefined: true },
+      ),
+    ).toBe(
+      'type NodeType={readonly "empty":boolean;readonly "parent"?:NodeType|undefined;readonly [key:string]:unknown}',
+    )
   })
 
   it('adds | undefined on optional fields when the library infers that', () => {

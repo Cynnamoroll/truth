@@ -1,5 +1,332 @@
 # schema-truth
 
+## 0.15.51
+
+### Patch Changes
+
+- [#453](https://github.com/nakita628/truth/pull/453) [`863e319`](https://github.com/nakita628/truth/commit/863e319451166873b9695181098826596aba9a82) Thanks [@nakita628](https://github.com/nakita628)! - A `pattern` written for another regular-expression engine is read into the JavaScript one that means the same, where it used to be emitted as a literal that does not parse. A leading inline flag group (`(?i)`, `(?s)`, `(?m)`) becomes the flag, a Python named group `(?P<name>...)` becomes `(?<name>...)`, a Java property such as `\p{IsLetter}` becomes `\p{Letter}`, and a POSIX class such as `\p{Print}` becomes its ASCII characters. This applies to Zod, Valibot, Effect and ArkType; TypeBox's pattern string gets the group and the property, and keeps an inline flag as text.
+
+## 0.15.50
+
+### Patch Changes
+
+- [#448](https://github.com/nakita628/truth/pull/448) [`51d6522`](https://github.com/nakita628/truth/commit/51d6522ecbbc1f6b5d35fa5b5909ab57515e98e1) Thanks [@nakita628](https://github.com/nakita628)! - ArkType: a `format: binary` string is a `File` without the text keywords beside it. `minLength`, `maxLength`, `pattern`, `x-trim` and the other string checks used to be stacked on the `File`, which did not type-check (`TS2488`) and threw or refused every value at runtime.
+
+## 0.15.49
+
+### Patch Changes
+
+- [#437](https://github.com/nakita628/truth/pull/437) [`a096bb0`](https://github.com/nakita628/truth/commit/a096bb066c24140b7c92996e92684662822ccd3d) Thanks [@nakita628](https://github.com/nakita628)! - Valibot now wraps a `default` that sits in an `allOf` member of its own (`allOf: [{ type: 'integer' }, { default: 1 }]`) the way it wraps one beside the `allOf`. The keywords beside the `allOf` (`description`, `x-brand`, `x-fallback`, code extensions) are kept, and the default is read against the node: the text `'3'` for an integer is `3`, a 64-bit integer's is a bigint, and one the node can't take is dropped, so the property stays optional. On the string wire the text `null` is read ahead of a nullable `allOf`, and the input side is documented. Before, Valibot built that `v.optional(...)` on its own and left all of this out, so a missing property with the default `'3'` failed with `Expected number but received "3"` ([#412](https://github.com/nakita628/truth/issues/412)).
+
+## 0.15.48
+
+### Patch Changes
+
+- [#434](https://github.com/nakita628/truth/pull/434) [`4cac34e`](https://github.com/nakita628/truth/commit/4cac34e4f9b06e7bca51b1ba504a4905687cc672) Thanks [@nakita628](https://github.com/nakita628)! - On the string wire, schema-truth now works out which member of a union each text reaches when the union holds other members beside its `const`s ([#423](https://github.com/nakita628/truth/issues/423)): a `type: 'boolean'` member reads the stringbool spellings, a `type: 'integer'` or `type: 'number'` member every text of its kind, a `type: 'string'` member every text, and a nested union what its members read, in their order. So `anyOf: [{ const: '1' }, { const: 1 }, { type: 'boolean' }]` or `anyOf: [{ type: 'boolean' }, { const: 1 }]` now gets the `// ⚠️ union member 1 is never read from the wire` comment in Zod, Valibot, ArkType and Effect. In Valibot, a number or boolean `const` member whose text an earlier member takes first, and a boolean, integer or number member whose text an earlier `const` takes first, now also take that value, and a `default` on it is given as the value, as in Zod and Effect: `anyOf: [{ const: '1' }, { type: 'integer' }], default: 1` reads a missing parameter as `1` instead of `'1'`.
+
+- [#426](https://github.com/nakita628/truth/pull/426) [`a947ed3`](https://github.com/nakita628/truth/commit/a947ed3aa51d9d09f2fc8e1c832e61ee5a59f982) Thanks [@nakita628](https://github.com/nakita628)! - On the string wire, Valibot now spells a `default` beside a `$ref`, an `allOf`, an `anyOf` / `oneOf` or an array as what the node holds reads: the definition, the members (in a union, the member the default is meant for) or the items. It is written as its text only when they read text and none takes the value. So `{ $ref: '#/$defs/Count', default: 1 }` with `Count: { type: 'integer', 'x-coerce': false }` now gets `1`, and `{ type: 'array', items: { type: 'integer' }, 'x-coerce': false, default: [1] }` gets `['1']`. Before, the `x-coerce` of the node itself decided, so the reader refused the default and a missing parameter failed. A `$ref` to a definition the generator is not given keeps the value, as a default in an `allOf` member of its own does ([#415](https://github.com/nakita628/truth/issues/415)).
+
+## 0.15.47
+
+### Patch Changes
+
+- [#429](https://github.com/nakita628/truth/pull/429) [`487585e`](https://github.com/nakita628/truth/commit/487585e363afcc5e23a389a9fcbd0dac8710921e) Thanks [@nakita628](https://github.com/nakita628)! - On the string wire, a union member written as a `$ref` to a `const`, or as a one-value `enum` with no `null`, now reads as that `const` when schema-truth works out which member each text reaches ([#421](https://github.com/nakita628/truth/issues/421)). So `anyOf: [{ $ref: '#/$defs/One' }, { const: 1 }]` with `One: { const: '1' }`, or `anyOf: [{ enum: ['1'] }, { const: 1 }]`, now gets the `// ⚠️ union member 1 is never read from the wire` comment in Zod, Valibot, ArkType and Effect, as a union of inline `const`s does ([#409](https://github.com/nakita628/truth/issues/409)). In Valibot, the member `1` also takes its own value there, and a `default: 1` on such a union is given as `1`, as in Zod and Effect, instead of the text `"1"`, which read as `'1'`.
+
+## 0.15.46
+
+### Patch Changes
+
+- [#420](https://github.com/nakita628/truth/pull/420) [`5afebaa`](https://github.com/nakita628/truth/commit/5afebaa07ad7c458c09580cf6bc5ca25b3e7898e) Thanks [@nakita628](https://github.com/nakita628)! - On the string wire, a union of `const` members reads each text as the first member that takes it, so an earlier member can hide a later one: in `anyOf: [{ const: '1' }, { const: 1 }]` the text `"1"` reads as `'1'`, and `1` is never read. Zod, Valibot, ArkType and Effect now name each such member in a `// ⚠️` comment at the top of the generated file, as they do for an enum member a string member shadows ([#292](https://github.com/nakita628/truth/issues/292)). In Valibot, a number or boolean member whose text an earlier member reads now also takes its own value, and a `default` on it is given as that value, so a missing parameter reads as `1` (or `true`), as in Zod and Effect, instead of the string ([#409](https://github.com/nakita628/truth/issues/409)).
+
+## 0.15.45
+
+### Patch Changes
+
+- [#417](https://github.com/nakita628/truth/pull/417) [`6afb766`](https://github.com/nakita628/truth/commit/6afb766cdd9ca6e2d50c2ea2c57f102679c8e425) Thanks [@nakita628](https://github.com/nakita628)! - On the string wire, an enum that mixes strings with 64-bit integers (`format: int64` or `uint64`) now reads each number member's text as the bigint its literal holds (`"2"` as `2n`) in Zod, Valibot, ArkType and Effect. Before, the text read as the number `2`, which the enum's `2n` literal refused, so the enum refused its own members, and in Valibot a missing parameter failed on the text default of such a member ([#407](https://github.com/nakita628/truth/issues/407)).
+
+## 0.15.44
+
+### Patch Changes
+
+- [#411](https://github.com/nakita628/truth/pull/411) [`53b44a0`](https://github.com/nakita628/truth/commit/53b44a07055b89e9dbb6f34ab32a84e3f4c6fc9d) Thanks [@nakita628](https://github.com/nakita628)! - On the string wire, Valibot now writes a `default` that sits in an `allOf` member of its own (`allOf: [{ type: 'integer' }, { default: 1 }]`) as its text (`v.optional(..., '1')`), documented as the value, as it writes a default beside the `allOf`. Before, it was written as the value, which the members' text reader refused, so a missing parameter failed with `Invalid type: Expected string but received 1` where Zod and Effect return `1`. The default stays the value when a member reads values (`x-coerce: false`, also on an array's items), when no member reads text (a keyword-only check, a typeless or unknown `$ref`), and when it is an enum member that no wire text reads as ([#292](https://github.com/nakita628/truth/issues/292)) ([#406](https://github.com/nakita628/truth/issues/406)).
+
+## 0.15.43
+
+### Patch Changes
+
+- [#405](https://github.com/nakita628/truth/pull/405) [`615db92`](https://github.com/nakita628/truth/commit/615db92863e3aa1f90ba0b19d0e2f6429b6df832) Thanks [@nakita628](https://github.com/nakita628)! - On the string wire, an enum member whose text a string member spells (`1` in `enum: ['1', 1, 2]`) is never read from the wire, since the text `"1"` reads as the string. Zod, Valibot, ArkType and Effect now name each such member in a `// ⚠️` comment at the top of the generated file. In Valibot, a `default` on such a member, beside the enum, beside a `$ref` to it or on an `allOf`, `anyOf` or `oneOf` holding it, is given as the member itself (`v.optional(..., 1)`), so a missing parameter reads as `1`, as in Zod and Effect, not as the string `'1'` ([#292](https://github.com/nakita628/truth/issues/292)).
+
+## 0.15.42
+
+### Patch Changes
+
+- [#290](https://github.com/nakita628/truth/pull/290) [`2bba65a`](https://github.com/nakita628/truth/commit/2bba65a4e310a528e74258811e2998c520667a1d) Thanks [@nakita628](https://github.com/nakita628)! - On the string wire (query, header, path and cookie parameters), an enum that mixes strings, numbers and booleans now reads each text as its member in Zod, Valibot, ArkType and Effect: `"1"` becomes `1` in `enum: ['none', 1, 2, 'latest']`, while a text a string member spells stays that string. Before, those members never matched wire text, and Valibot's text default (`'1'`) did not type-check against the literal union ([#217](https://github.com/nakita628/truth/issues/217)). Each member is read from its exact text (`"1"`, `"true"`), not from the other spellings the all-number and all-boolean paths take (`"1.0"`, `"yes"`).
+
+## 0.15.41
+
+### Patch Changes
+
+- [#293](https://github.com/nakita628/truth/pull/293) [`0442187`](https://github.com/nakita628/truth/commit/04421875d7273874fcaf6af224d1aa9930f41d40) Thanks [@nakita628](https://github.com/nakita628)! - The checks a keyword-only `allOf` member emits (in Zod, Valibot, Effect and ArkType) now read values as JSON Schema does:
+
+  - `minLength` / `maxLength` count code points, so `{ allOf: [{ maxLength: 1 }] }` accepts `"😀"`.
+  - A fractional `multipleOf` reads past float error, so `0.3` is a multiple of `0.1`, as each generator's own number node reads it. A bigint is read exactly against any step, and a negative step has the multiples of its absolute value.
+  - `pattern` is built with `new RegExp(...)` when the check runs, so a pattern the engine rejects no longer breaks the whole module on load.
+  - `minimum` / `maximum` / `multipleOf` apply to a `bigint` value too (an int64 sibling) ([#186](https://github.com/nakita628/truth/issues/186)).
+
+## 0.15.40
+
+### Patch Changes
+
+- [#396](https://github.com/nakita628/truth/pull/396) [`f7e282d`](https://github.com/nakita628/truth/commit/f7e282d653240edc5c8f9b416f90bc183141bd9b) Thanks [@nakita628](https://github.com/nakita628)! - Effect: keep an optional property optional when only a field inside it has a `default` (an `allOf` member's field, for example), instead of making the property required.
+
+## 0.15.39
+
+### Patch Changes
+
+- [#393](https://github.com/nakita628/truth/pull/393) [`502026e`](https://github.com/nakita628/truth/commit/502026ed69a8c27a4db07d57513b16fb4c74e6b7) Thanks [@nakita628](https://github.com/nakita628)! - TypeBox: check the object keywords and `patternProperties` values beside an `anyOf` or `oneOf` with `unevaluatedProperties: false`. ArkType: keep the key checks beside a union on a string-wire parameter.
+
+## 0.15.38
+
+### Patch Changes
+
+- [#387](https://github.com/nakita628/truth/pull/387) [`388b908`](https://github.com/nakita628/truth/commit/388b908a7d350548cc2534cccfe5b7a384de308d) Thanks [@nakita628](https://github.com/nakita628)! - Check `unevaluatedProperties` beside an `anyOf` or `oneOf` in every target (TypeBox: `false` only), refusing a key that no member names. A key that any member names counts as evaluated, even when only a failing member names it, so a valid value is never refused.
+
+## 0.15.37
+
+### Patch Changes
+
+- [#383](https://github.com/nakita628/truth/pull/383) [`e99e195`](https://github.com/nakita628/truth/commit/e99e1955b8739ef65e11b6050b9b37fe87945f39) Thanks [@nakita628](https://github.com/nakita628)! - Effect: check an `allOf` member whose property a later member also declares, which the struct merge used to replace with the later member's field (`{ "b": 1 }` passed a `b: string` member).
+
+## 0.15.36
+
+### Patch Changes
+
+- [#379](https://github.com/nakita628/truth/pull/379) [`3a663ea`](https://github.com/nakita628/truth/commit/3a663ea74f66135b2901d65f019ef171924c0306) Thanks [@nakita628](https://github.com/nakita628)! - Apply the object keywords beside a combinator that has `unevaluatedProperties`, report `x-error-message` when a value fails an `anyOf` or `oneOf`, and keep TypeBox's static type to objects when the combinator only takes objects.
+
+## 0.15.35
+
+### Patch Changes
+
+- [#372](https://github.com/nakita628/truth/pull/372) [`6b8624c`](https://github.com/nakita628/truth/commit/6b8624c6f0024e78101101177ca53cc267bcafd7) Thanks [@nakita628](https://github.com/nakita628)! - ArkType: closed objects and untyped object messages ([#369](https://github.com/nakita628/truth/issues/369)).
+
+  - A closed object (`additionalProperties: false`) whose `required` names a key `properties` does not declare refuses that key as an extra key, as JSON Schema does, with or without a message. `"+": "reject"` used to take it as declared and accept it.
+  - An untyped node whose keywords read an object's keys reports its `x-properties-message`, ahead of its OpenAPI `description`.
+
+## 0.15.34
+
+### Patch Changes
+
+- [#367](https://github.com/nakita628/truth/pull/367) [`c20ef00`](https://github.com/nakita628/truth/commit/c20ef0074c4b66a9bcf55fd27e3617e43e2dcbb3) Thanks [@nakita628](https://github.com/nakita628)! - ArkType: messages a closed object or a description used to hide ([#361](https://github.com/nakita628/truth/issues/361)).
+
+  - A closed object (`additionalProperties: false`) with `x-additionalProperties-message`, or `x-error-message` alone, refuses its extra keys in the narrow that carries the message, instead of ArkType's own `"+": "reject"`, which reported its default message first. The check is an intersection member of its own, so it runs after the object's other checks pass, and ArkType's introspection no longer sees the object as closed.
+  - A typed object's `x-properties-message` is no longer replaced by its OpenAPI `description`, and it now describes such an object with no `properties` too.
+
+## 0.15.33
+
+### Patch Changes
+
+- [#363](https://github.com/nakita628/truth/pull/363) [`fd286be`](https://github.com/nakita628/truth/commit/fd286be26fa932ad65b0ce6bce4849a9295b20e3) Thanks [@nakita628](https://github.com/nakita628)! - A `format: binary` string reads `File` through `globalThis`, so a schema named `File` no longer shadows it ([#356](https://github.com/nakita628/truth/issues/356)).
+
+  - ArkType checks it with `["instanceof",globalThis.File]` inside a scope.
+  - Effect emits `Schema.instanceOf(globalThis.File)`.
+  - Zod, Valibot and Effect declare it as `globalThis.File` instead of `string`, matching the schema that checks a file.
+
+## 0.15.32
+
+### Patch Changes
+
+- [#359](https://github.com/nakita628/truth/pull/359) [`1b5fd83`](https://github.com/nakita628/truth/commit/1b5fd835f6d591cbf57bfee0c7872c301f217dfd) Thanks [@nakita628](https://github.com/nakita628)! - ArkType: more `x-error-message` fallbacks and empty messages read as none ([#350](https://github.com/nakita628/truth/issues/350)).
+
+  - On a typed object, `minProperties`, `maxProperties`, `patternProperties` and `propertyNames` without a message of their own report `x-error-message`, as do the extra-keys checks the generator emits as narrows (beside `patternProperties`, or for `unevaluatedProperties` and an `additionalProperties` schema).
+  - A non-nullable array's `x-error-message` describes a value that is not an array, and the unevaluated-items check reports it. A tuple's `x-prefixItems-message` stays ahead of that fallback, and an array's message (`x-items-message`, `x-prefixItems-message` or `x-error-message`) is no longer replaced by its OpenAPI `description`.
+  - An empty `x-properties-message` writes no `.describe("")`, and an empty `x-additionalProperties-message` or `x-unevaluatedProperties-message` adds no narrow of its own.
+
+## 0.15.31
+
+### Patch Changes
+
+- [#355](https://github.com/nakita628/truth/pull/355) [`4df33f2`](https://github.com/nakita628/truth/commit/4df33f2fcd9955b6a1785b589b4eb60a051b6379) Thanks [@nakita628](https://github.com/nakita628)! - - **Zod, Valibot and Effect, declared types:** a `type: date` node is declared as `globalThis.Date`, so a schema named `Date` no longer shadows it in a recursive schema's type.
+  - **ArkType, scope:** a `type: date` node in a scope checks `["instanceof", globalThis.Date]`, since a `$defs` entry named `Date` takes over the `"Date"` keyword there.
+  - **Effect, `allOf` merge:** decoded members are merged by defining each own key, so an own `__proto__` key is kept rather than run through the setter.
+
+## 0.15.30
+
+### Patch Changes
+
+- [#352](https://github.com/nakita628/truth/pull/352) [`80c4368`](https://github.com/nakita628/truth/commit/80c43681a449c54bf1de6fe2bdb0aafbaafcdb0b) Thanks [@nakita628](https://github.com/nakita628)! - - **Every target, shadowed globals:** generated checks now read `Object`, `Array`, `Number`, `Math`, `String`, `BigInt`, `RegExp`, `Set` and `Map` through `globalThis`, and so do `Date`, `URL`, `JSON` and `Reflect`. This covers the shared helpers (`propertyNames`, unevaluated keys, `not`, wire readers, regex scopes) as well as each generator's own checks. A schema named after one of these (`export const Object = ...`) no longer shadows the global its own checks call.
+
+## 0.15.29
+
+### Patch Changes
+
+- [#349](https://github.com/nakita628/truth/pull/349) [`d4128e4`](https://github.com/nakita628/truth/commit/d4128e42046e6e77d012dc9f161c75e72ebe709e) Thanks [@nakita628](https://github.com/nakita628)! - - **ArkType, more message fallbacks:**
+  - An empty message now counts as none in the remaining places: an untyped object-key check, `x-items-message` / `x-prefixItems-message`, `x-const-message`, `x-implication-message`, the `enum` message, `x-dependentRequired` / `x-dependentSchemas` / `x-then` / `x-else-message`. Before, it hid the fallback or wrote an empty error.
+  - An array bound with no message of its own (item counts, `contains`, `uniqueItems`) falls back to `x-error-message`.
+
+## 0.15.28
+
+### Patch Changes
+
+- [#346](https://github.com/nakita628/truth/pull/346) [`dc97e1a`](https://github.com/nakita628/truth/commit/dc97e1aac55e53e39cda78e5dc249d9210d66564) Thanks [@nakita628](https://github.com/nakita628)! - - **ArkType, message fallbacks:** an empty array, string-length or fractional-step message now counts as none, instead of an empty `must be  (was …)`. A string length bound no longer falls back to `x-required-message`. A bigint / int64 / uint64 bound reads its own per-keyword message and `x-error-message`. A count of one reads `1 item`.
+
+## 0.15.27
+
+### Patch Changes
+
+- [#343](https://github.com/nakita628/truth/pull/343) [`475d119`](https://github.com/nakita628/truth/commit/475d119769574479892da31a3342ed14dca16342) Thanks [@nakita628](https://github.com/nakita628)! - - **ArkType, default narrow messages:** the `x-startsWith` / `x-endsWith` / `x-includes`, item-count and `contains` defaults name only the requirement (`must be a string starting with "https://"`, `must be an array of at least 2 items`), not `must be must ...`. A numeric bound with an empty per-keyword message falls back to its default, and a numeric bound's message no longer falls back to `x-required-message`.
+
+## 0.15.26
+
+### Patch Changes
+
+- [#339](https://github.com/nakita628/truth/pull/339) [`f60ae3c`](https://github.com/nakita628/truth/commit/f60ae3c39e7f4155254fdac105c8467dbae19d4a) Thanks [@nakita628](https://github.com/nakita628)! - - **ArkType, default numeric messages:** when another numeric keyword has its own message, a bound without one now reads `must be at least 1` / `must be a multiple of 2`, not `must be must be >= 1`. `ctx.mustBe` already writes the leading "must be".
+
+## 0.15.25
+
+### Patch Changes
+
+- [#338](https://github.com/nakita628/truth/pull/338) [`88dfb34`](https://github.com/nakita628/truth/commit/88dfb342ae9159c98fc08d8fc41ebdc5e9ba4479) Thanks [@nakita628](https://github.com/nakita628)! - - **ArkType, `type: 'object'` beside untyped members:** a node typed `object` whose fields sit in untyped `allOf` / `anyOf` / `oneOf` members now refuses arrays and functions, as an object node does.
+  - **ArkType, shadowed globals:** the object-key checks the ArkType generator emits (`minProperties` / `maxProperties`, `dependentRequired` / `dependentSchemas`, `patternProperties`, additional and unevaluated keys) read `Object` and `Array` through `globalThis`, so a schema named `Object` or `Array` no longer shadows them there. Checks from shared helpers (`propertyNames`, and others) follow in [#337](https://github.com/nakita628/truth/issues/337).
+
+## 0.15.24
+
+### Patch Changes
+
+- [#334](https://github.com/nakita628/truth/pull/334) [`0d085c6`](https://github.com/nakita628/truth/commit/0d085c6982da40b287335285e2acb1ab20463c42) Thanks [@nakita628](https://github.com/nakita628)! - - **Effect, `additionalProperties` beside a combinator:** a refused key reports `x-additionalProperties-message`, else the node's `x-error-message`, and the message is emitted once. The copy inside `Schema.is` never surfaced.
+
+## 0.15.23
+
+### Patch Changes
+
+- [#331](https://github.com/nakita628/truth/pull/331) [`23fe959`](https://github.com/nakita628/truth/commit/23fe95994f69b7ab8da3597e9c2f82f6cd4bec47) Thanks [@nakita628](https://github.com/nakita628)! - - **Every target, `unevaluatedProperties` beside `if`:** the key check binds the `if` test to `$ifPassed` instead of `__ifPassed`, a name a `$defs` key or title could also produce as a schema identifier.
+
+## 0.15.22
+
+### Patch Changes
+
+- [#325](https://github.com/nakita628/truth/pull/325) [`03fed7f`](https://github.com/nakita628/truth/commit/03fed7fb1bfd8d449b66bf2e083702a0e43ab2d5) Thanks [@nakita628](https://github.com/nakita628)! - - **Valibot and ArkType, fractional `multipleOf`:** a number node with a fractional step (`multipleOf: 0.1`) now accepts the values that are multiples of it in floating point, such as `0.3`, as Zod and Effect already do. ArkType threw on load for such a step (`%` takes an integer divisor), and Valibot's `v.multipleOf` rejected `0.3`. Such a step is now a float-tolerant check, so Valibot reports a `check` issue for it. A step binary holds exactly (`0.5`, `0.25`) keeps `v.multipleOf`. `@valibot/to-json-schema` cannot convert the check, so converting a Valibot schema with a step like `0.01` back to JSON Schema needs `errorMode: 'ignore'` or `'warn'`, as for the other `v.check` actions the generator emits.
+
+## 0.15.21
+
+### Patch Changes
+
+- [#322](https://github.com/nakita628/truth/pull/322) [`b320793`](https://github.com/nakita628/truth/commit/b320793ee036e7e410a2a2c4023ecb3a0fb2cb99) Thanks [@nakita628](https://github.com/nakita628)! - - **Every target:** object keywords beside a combinator with `unevaluatedProperties: true` now apply. `true` holds nothing, so it no longer keeps them unchecked.
+  - **ArkType, readonly scope:** a document with non-recursive `$defs` emitted with `readonly: true` now loads. The readonly object goes through the scope in a thunk, since a definition has no `.readonly()`.
+  - **ArkType, nullable `x-readonly`:** a nullable `x-readonly` array or object is made readonly before `null` joins it, so it type-checks.
+
+## 0.15.20
+
+### Patch Changes
+
+- [#315](https://github.com/nakita628/truth/pull/315) [`230c4cb`](https://github.com/nakita628/truth/commit/230c4cb0e646e5190f37916178a4f78b85dde832) Thanks [@nakita628](https://github.com/nakita628)! - Under `unevaluatedProperties: false`, an `if` that requires a defaulted key, or whose patterns match one, now leaves its branch keys unevaluated, as an `if` that declares that key already did. Before, it could accept a payload that JSON Schema refuses. A default from an `allOf` member or Zod's `x-prefault` counts too, and a `default` the generators drop no longer does. As before, a `then` / `else` key is refused even when the input sent the defaulted key itself: the check reads the value after defaults are filled in.
+
+## 0.15.19
+
+### Patch Changes
+
+- [#311](https://github.com/nakita628/truth/pull/311) [`fa37eee`](https://github.com/nakita628/truth/commit/fa37eee7f8e374a485de473fa9085db057d39076) Thanks [@nakita628](https://github.com/nakita628)! - Zod and Valibot write a default that holds 64-bit integers with bigint literals: an array's items (`[4n]`), an object's fields, nested elements of a recursive schema, and values reached through a `$ref`, an `allOf` or a union such as OpenAPI 3.1's nullable `anyOf`. Before, they were written as numbers, which failed the type check. Zod's `x-prefault` and `x-catch` values get bigint literals too. A default with a fractional element, which no bigint spells, is dropped.
+
+## 0.15.18
+
+### Patch Changes
+
+- [#305](https://github.com/nakita628/truth/pull/305) [`d69285e`](https://github.com/nakita628/truth/commit/d69285e58e2c9f7c655dcf8b64059cb2d5006c15) Thanks [@nakita628](https://github.com/nakita628)! - Zod, Valibot, Effect Schema and ArkType compile each `patternProperties` and evaluated-key pattern at most once per check, on first use, instead of once per key. A pattern that does not compile still throws only when a key is tested against it.
+
+## 0.15.17
+
+### Patch Changes
+
+- [#300](https://github.com/nakita628/truth/pull/300) [`a2fcde8`](https://github.com/nakita628/truth/commit/a2fcde8ed97de383c6432d420e1bab82c778e981) Thanks [@nakita628](https://github.com/nakita628)! - A header or parameter given by `content` now reads the same in every slot. Inside a response, request body, path item or callback, a JSON `content` header or parameter is parsed before the check, as `components.headers` and `components.parameters` already parse it. A `content` entry that is a `$ref` to `components.mediaTypes` is resolved. A parameter whose `content` is not JSON is read as plain text, not split by its location's default style.
+
+## 0.15.16
+
+### Patch Changes
+
+- [#295](https://github.com/nakita628/truth/pull/295) [`4ee4039`](https://github.com/nakita628/truth/commit/4ee403947d81c368d35d41a39eef45533ceb9473) Thanks [@nakita628](https://github.com/nakita628)! - ArkType: a nullable wire union (`oneOf` with a `null` member, `type: ['integer', 'boolean', 'null']`, or `nullable: true`) takes `null` inside its ordered union instead of failing when the module loads. In a scope, a wire union member that names an alias and a wire object with a property named like an `Object.prototype` member now resolve the alias. A draft 2019-09 `items` list is read as a prefix tuple, with `additionalItems` or `unevaluatedItems` holding the elements after it.
+
+## 0.15.15
+
+### Patch Changes
+
+- [#288](https://github.com/nakita628/truth/pull/288) [`c7f3bdc`](https://github.com/nakita628/truth/commit/c7f3bdc7f247fafa470d33b9fe4334a645e7f9b1) Thanks [@nakita628](https://github.com/nakita628)! - Effect now applies `additionalProperties` beside `allOf` / `anyOf` / `oneOf`. The keys the node leaves undeclared are checked on the input, before the node's structs decode it and drop them, so `{ "c": 1 }` is rejected by `{ allOf: [...], properties: { a: {}, b: {} }, additionalProperties: false }`. Zod, Valibot and ArkType already did this ([#138](https://github.com/nakita628/truth/issues/138)).
+
+## 0.15.14
+
+### Patch Changes
+
+- [#261](https://github.com/nakita628/truth/pull/261) [`ea288f3`](https://github.com/nakita628/truth/commit/ea288f3b1657464aa12081aabf7ed34749e4f011) Thanks [@nakita628](https://github.com/nakita628)! - Object keywords beside `allOf` / `anyOf` / `oneOf` (`properties`, `required`, `patternProperties`, `minProperties`, ...) are checked: the node becomes an `allOf` of an open object member holding them (applying when the value is an object) and the combinator, in Zod, Valibot, Effect, ArkType and TypeBox (Effect checks the member on the input and decodes through the combinator). They were dropped before, so `{ allOf: [{ type: 'object' }], properties: { a: { type: 'string' } } }` accepted `{ a: 1 }`. TypeBox also declares the `required` keys of an open object with no `properties` as unknown properties, since it ignores a `required` option alone.
+
+  Where the combinator transforms values (a default, a 64-bit or bigint integer, a code extension), Zod, Valibot, ArkType and Effect check the sibling member on the input and let the combinator alone parse the value, so the two outputs never need merging. Elsewhere the member merges with the combinator (Effect included), keeping sibling-only keys and their defaults.
+  On the check-only path the sibling keys and their defaults are checked but not in the output.
+
+## 0.15.13
+
+### Patch Changes
+
+- [#283](https://github.com/nakita628/truth/pull/283) [`abd6b90`](https://github.com/nakita628/truth/commit/abd6b9021843fedc22e561ba83f21f8c1d309b69) Thanks [@nakita628](https://github.com/nakita628)! - ArkType: inside a scope, `x-readonly`, `x-brand` and the code-extension wrappers are written as a thunk through the scope (`() => $.type(def).readonly()`), so a wrapped definition that names a scope alias loads instead of throwing "is unresolvable". oas-truth declares such a `$`-named scope in its cyclic declarations.
+
+## 0.15.12
+
+### Patch Changes
+
+- [#275](https://github.com/nakita628/truth/pull/275) [`d95315f`](https://github.com/nakita628/truth/commit/d95315fdbc31124991ca3ea05376a278046a1ec0) Thanks [@nakita628](https://github.com/nakita628)! - ArkType: an object schema now refuses arrays and functions, as Zod and Effect do, unless a required key rules them out already (one arrays and functions neither own nor inherit).
+
+## 0.15.11
+
+### Patch Changes
+
+- [#273](https://github.com/nakita628/truth/pull/273) [`1af0746`](https://github.com/nakita628/truth/commit/1af074654d6598ba2f402550a09aaf90140bd21a) Thanks [@nakita628](https://github.com/nakita628)! - Never overwrite an explicit discriminator `mapping` entry: a key whose target is in another document (`Foo: other.yaml#/Foo`) now stays as written, and a cycle member or renamed member whose name spells it gets no value of its own, as for a key that resolves here ([#74](https://github.com/nakita628/truth/issues/74)).
+
+## 0.15.10
+
+### Patch Changes
+
+- [#263](https://github.com/nakita628/truth/pull/263) [`3d3017b`](https://github.com/nakita628/truth/commit/3d3017be3e87007bd296b7912895ca220965ffa2) Thanks [@nakita628](https://github.com/nakita628)! - ArkType: check an optional property named like an `Object.prototype` member (`toString`, `valueOf`) only when it is an own key, so an object without it is no longer refused through the inherited member. Such a key is typed `unknown`, and a refusal names the key.
+
+## 0.15.9
+
+### Patch Changes
+
+- [#266](https://github.com/nakita628/truth/pull/266) [`c64b6e0`](https://github.com/nakita628/truth/commit/c64b6e04bd8618836b3da7e20464f7ce954c1947) Thanks [@nakita628](https://github.com/nakita628)! - ArkType: a key check beside an `allOf` that runs in a narrow now names the key it refuses (`zz must be removed`) instead of reporting an anonymous predicate. Evaluated patterns that refer back to a numbered group or name one are checked one by one, so joining them no longer renumbers their groups or repeats a group name.
+
+## 0.15.8
+
+### Patch Changes
+
+- [#264](https://github.com/nakita628/truth/pull/264) [`3b21dda`](https://github.com/nakita628/truth/commit/3b21dda5bb22cb84b7b6dc3c1ed27f1ccc083b65) Thanks [@nakita628](https://github.com/nakita628)! - Read an array default under a draft-04 `items` list by the list's first schema, as the generators emit it, so `default: ['4']` beside `items: [{ type: 'integer' }]` becomes `[4]` instead of a default the emitted array rejects.
+
+## 0.15.7
+
+### Patch Changes
+
+- [#258](https://github.com/nakita628/truth/pull/258) [`f882fc0`](https://github.com/nakita628/truth/commit/f882fc00fba2ec81dd878633a2f2ca8755c0bcc6) Thanks [@nakita628](https://github.com/nakita628)! - Generated regexes compile with the flags their pattern needs: `u` for a literal character above U+FFFF (an emoji range) too, and a `\p{...}` pattern keeps `u` instead of silently matching the text `p{L}`. With `u`, the Annex B syntax it refuses (identity escapes like `\_`, a lone `]` or `{`, `\8`, an octal escape, `\B` in a class) is written as what it meant, so the pattern compiles. An escaped surrogate pair asks for `u` too. Regex literals escape only unescaped slashes, line terminators and a trailing backslash, and an empty pattern is `/(?:)/`. ArkType checks a `patternProperties` pattern that needs `u` beside an `allOf` in a narrow, since its regex keys take no flags, and no longer double-escapes a slash.
+
+## 0.15.6
+
+### Patch Changes
+
+- [#255](https://github.com/nakita628/truth/pull/255) [`faeac89`](https://github.com/nakita628/truth/commit/faeac89e3cf0cf97a95ab6ab0995a2d41fd47068) Thanks [@nakita628](https://github.com/nakita628)! - An open object (`additionalProperties: true`) keeps its undeclared keys in Effect (`Schema.StructWithRest`) and ArkType (no more `"+": "delete"`), as in Zod and Valibot. TypeBox keeps the key keywords (`minProperties`, ...) of an open object with no `properties` instead of emitting `Type.Any()`. A node with no `type` that holds only object keywords (`{ required: ['b'] }` in a `then` or a `dependentSchemas` entry) is now an object check that applies when the value is an object, in Zod, Valibot, Effect, ArkType and TypeBox, reporting its `x-error-message`; it accepted any value before. A bare `additionalProperties` or `unevaluatedProperties` member is left as it was. An Effect `allOf` of objects merges an open member's fields too.
+
+## 0.15.5
+
+### Patch Changes
+
+- [#252](https://github.com/nakita628/truth/pull/252) [`14bc678`](https://github.com/nakita628/truth/commit/14bc6781a4b0446a0ee63dc4e707f2267f43140b) Thanks [@nakita628](https://github.com/nakita628)! - An object or array default is read against the schema at every depth: the declared keys of a loose object are read by their properties, a record or pattern value by its schema, and a tuple by its positions (and the rest by `unevaluatedItems`). TypeBox also reads a draft-04 `items` list and nested `$ref`s as it emits them, and drops a default that puts a number into a nested `Type.BigInt`, so `Value.Default` fills only values `Value.Check` accepts.
+
+## 0.15.4
+
+### Patch Changes
+
+- [#249](https://github.com/nakita628/truth/pull/249) [`532c6b5`](https://github.com/nakita628/truth/commit/532c6b533e10b837f3b7277bb3a0d77342b3678f) Thanks [@nakita628](https://github.com/nakita628)! - A `__proto__` key is written as a computed key (`["__proto__"]:`) in the emitted object literals: object defaults (Zod `.default` / `.prefault` / `.catch`, Valibot, Effect and TypeBox), property maps, object `enum` members, Zod, Effect and TypeBox discriminator branches, and TypeBox `dependentRequired` / `patternProperties`. Conforming an object default keeps a declared `__proto__` key. So ArkType, Effect and TypeBox check a property named `__proto__` as an own property.
+
+  Valibot, Zod, Yup and Ajv do not check such a property, even when it is required. Valibot leaves it out of the object, which before threw on every input, because `v.object` would let the input set the output's prototype. Zod skips a declared `__proto__`, and Yup and Ajv read the inherited `Object.prototype`. A Zod object `enum` member or discriminator branch on `__proto__` therefore does not narrow. How these libraries should check it is an open question ([#248](https://github.com/nakita628/truth/issues/248)).
+
+## 0.15.3
+
+### Patch Changes
+
+- [#241](https://github.com/nakita628/truth/pull/241) [`484016f`](https://github.com/nakita628/truth/commit/484016fb7234a717f4e27f9208c7f16ef42cb745) Thanks [@nakita628](https://github.com/nakita628)! - ArkType: a nullable wire array parameter loads and takes `null`; scoped wire parameters read their `null` text and serialization in definition syntax, so they resolve scope aliases; `items: false` without `prefixItems` allows only `[]`; `unevaluatedItems` without `prefixItems` or `items` holds every element; and a scoped wire union builds its branches once.
+
 ## 0.15.2
 
 ### Patch Changes

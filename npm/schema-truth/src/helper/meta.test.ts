@@ -244,7 +244,7 @@ describe('a 64-bit or bigint default', () => {
   const allOf = { allOf: [{ $ref: '#/$defs/Long' }], default: 7 } satisfies JSONSchema
   it('zodWrap', () => {
     expect(zodWrap('S', long)).toBe('S.default(1000000000000000000000n)')
-    expect(zodWrap('S', big, { definitions })).toBe('S.default(BigInt(5))')
+    expect(zodWrap('S', big, { definitions })).toBe('S.default(globalThis.BigInt(5))')
     expect(zodWrap('S', allOf, { definitions })).toBe('S.default(7n)')
     expect(zodWrap('S', level, { definitions })).toBe('S.default(1)')
     expect(
@@ -259,7 +259,7 @@ describe('a 64-bit or bigint default', () => {
   })
   it('valibotWrap', () => {
     expect(valibotWrap('S', long)).toBe('v.optional(S,1000000000000000000000n)')
-    expect(valibotWrap('S', big, { definitions })).toBe('v.optional(S,BigInt(5))')
+    expect(valibotWrap('S', big, { definitions })).toBe('v.optional(S,globalThis.BigInt(5))')
     expect(valibotWrap('S', level, { definitions })).toBe('v.optional(S,1)')
   })
   it('effectWrap', () => {
@@ -267,7 +267,7 @@ describe('a 64-bit or bigint default', () => {
       'S.pipe(Schema.withDecodingDefault(Effect.succeed(1000000000000000000000n)))',
     )
     expect(effectWrap('S', big, { definitions })).toBe(
-      'S.pipe(Schema.withDecodingDefault(Effect.succeed(BigInt(5))))',
+      'S.pipe(Schema.withDecodingDefault(Effect.succeed(globalThis.BigInt(5))))',
     )
     expect(effectWrap('S', level, { definitions })).toBe(
       'S.pipe(Schema.withDecodingDefault(Effect.succeed(1)))',
@@ -404,5 +404,51 @@ describe('typeboxDefaultOpt reads a definition as emitted wherever the default r
     ],
   ])('%s', (_, schema, expected) => {
     expect(typeboxDefaultOpt(schema, false, definitions)).toStrictEqual(expected)
+  })
+})
+
+describe('typeboxDefaultOpt reads a default as TypeBox emits it at every depth (#166)', () => {
+  it.each<[string, JSONSchema, readonly string[]]>([
+    [
+      'a draft-04 items list, emitted as an array of its first schema',
+      { type: 'array', items: [{ type: 'integer' }], default: ['4'] },
+      ['default:[4]'],
+    ],
+    [
+      'a record of the first type TypeBox reads',
+      { type: 'object', additionalProperties: { type: ['integer', 'string'] }, default: { a: 1 } },
+      ['default:{"a":"1"}'],
+    ],
+    [
+      'a nested Type.BigInt, which takes no number',
+      {
+        type: 'object',
+        properties: { b: { type: 'integer', format: 'bigint' } },
+        default: { b: 1 },
+      },
+      [],
+    ],
+    [
+      'a nullable nested Type.BigInt, which takes null',
+      {
+        type: 'object',
+        properties: { b: { type: ['integer', 'null'], format: 'bigint' } },
+        default: { b: null },
+      },
+      ['default:{"b":null}'],
+    ],
+  ])('%s', (_, schema, expected) => {
+    expect(typeboxDefaultOpt(schema)).toStrictEqual(expected)
+  })
+
+  it('resolves a nested $ref with the definitions', () => {
+    const schema: JSONSchema = {
+      type: 'object',
+      properties: { count: { $ref: '#/$defs/Count' } },
+      default: { count: '5' },
+    }
+    expect(typeboxDefaultOpt(schema, false, { Count: { type: 'integer' } })).toStrictEqual([
+      'default:{"count":5}',
+    ])
   })
 })

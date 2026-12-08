@@ -73,6 +73,8 @@ export const User = v.object({
 })
 ```
 
+Valibot's `v.object` / `v.looseObject` / `v.record` accept an array when no required key rules it out (`{ type: 'object' }` takes `[]`), and return a plain object, so only a check ahead of the object could refuse it. That would widen the schema's inferred input type to `unknown`, so it is left as Valibot defines it (#168).
+
 ### [Effect Schema](https://effect.website/docs/v4/schema/introduction)
 
 ```ts
@@ -97,6 +99,8 @@ export const User = Type.Object({
 })
 ```
 
+An `int64` / `uint64` body field is a `Type.Integer`, a `number`, while Zod, Valibot, Effect and ArkType read it as a `bigint` everywhere. A parameter read from text is a `Codec` that becomes a `bigint` only through `Value.Decode`; stacks that only run `Value.Check` (Fastify with Ajv, `@hono/typebox-validator`) hand over the text. To compare the two, convert both sides, such as `BigInt(String(body.id)) === BigInt(String(params.id))`. A JSON number past `Number.MAX_SAFE_INTEGER` is already rounded by `JSON.parse`, and the body field is not held to the format's range (#124).
+
 A `default` on an integer with `format: bigint` is left out of the TypeBox output. `Type.BigInt` accepts only a bigint, and a bigint `default` would stop the schema from going through `JSON.stringify` (OpenAPI emission, Fastify route schemas, Ajv), so `Value.Default` does not fill such a field. A parameter read from text (query, path, header, cookie) is a `Type.String`, so it keeps the default as its text.
 
 ### [ArkType](https://arktype.io/)
@@ -106,6 +110,8 @@ import { type } from 'arktype'
 
 export const User = type({ name: 'string', email: 'string.email', 'age?': 'number.integer >= 0' })
 ```
+
+ArkType reads a declared key through the prototype chain, so an optional property named like an `Object.prototype` member (`toString`, `valueOf`, `constructor`, ...) is declared `unknown` and checked in a narrow only when it is an own key. Its inferred type is `unknown`, and a transform on it (an int64 bigint, a default) does not run.
 
 ### [Ajv](https://ajv.js.org/)
 
@@ -140,6 +146,18 @@ export const User = yup.object({
   age: yup.number().integer().min(0),
 })
 ```
+
+## Known limitations
+
+These follow from how the target libraries work, and are left as they are on purpose:
+
+- **A `default` counts as sent for conditional keywords in Zod, Valibot, Effect and ArkType.** `dependentSchemas`, `dependentRequired` and `if` / `then` / `else` are checked on the parsed value, which already holds each property's `default`. So with `properties.a = { default: 0 }`, a `dependentSchemas.a` branch also applies to `{}`. JSON Schema reads `default` only as an annotation (#141).
+- **Keys named like `Object.prototype` internals.** Zod strips a `__proto__` key from its objects, and Valibot strips `__proto__`, `constructor` and `prototype`. A property named `__proto__` is therefore not checked in Valibot and Zod, nor in Yup and Ajv, which never read it as an own key. A check that names one of these keys (`required`, `dependentRequired`, `dependentSchemas`) can give the wrong answer in these four, because the key is gone or inherited. In Valibot and Zod, a check that counts or reads the keys after the object (`propertyNames`, `patternProperties`, `minProperties` / `maxProperties`, and a closed object's key check beside `patternProperties` or a conditional branch) never sees a stripped key: in Valibot, `propertyNames: { enum: [] }` accepts `{"constructor":1}`. A plain closed object (`v.strictObject` / `z.strictObject`) still refuses it. Reading the raw input ahead of the object would turn it into a pipe that `z.discriminatedUnion` / `v.variant` cannot read. ArkType, Effect and TypeBox check these as own keys (#248, #130).
+- **ArkType checks some values without transforming them.** Where ArkType checks a value in a `.narrow(...)` with `.allows`, its transforms and defaults do not run, and its static type is wider. This is the case for:
+  - the values that `patternProperties`, an `unevaluatedProperties` or `additionalProperties` schema, `dependentSchemas` and `if` / `then` / `else` hold an object to;
+  - beside an `allOf`, a `patternProperties` pattern that needs the `u` flag or a rewritten escape (ArkType compiles a regex key with no flags), and the `unevaluatedProperties` member when such a pattern is evaluated, or when two or more patterns are evaluated and one of them refers back to a group or names one. Such a narrow reports the first refused key against the value type, not the nested path (#268);
+  - the elements after `prefixItems` beside `contains` when `contains` or the rest schema transforms its input, since ArkType refuses such a union: the tail is checked but not transformed, and is typed `unknown[]` (#154);
+  - an optional property named like an `Object.prototype` member (see [ArkType](#arktype) above).
 
 ## Discriminator values
 

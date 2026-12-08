@@ -132,8 +132,8 @@ describe('makeSchemaDeclarations', () => {
     ],
     [
       'arktype',
-      'export const PetSchema=type({name:"string","tag?":TagSchema}).describe("A pet")',
-      'export const NodeSchema=scope({NodeSchema:{"children?":"NodeSchema[]"}}).export().NodeSchema',
+      'export const PetSchema=type({name:"string","tag?":TagSchema}).and(type("object").narrow((data, ctx) => !globalThis.Array.isArray(data) && typeof data !== "function" || ctx.mustBe("an object"))).describe("A pet")',
+      'export const NodeSchema=scope({NodeSchema:[{"children?":"NodeSchema[]"},"&",["object",":",(data, ctx) => !globalThis.Array.isArray(data) && typeof data !== "function" || ctx.mustBe("an object")]]}).export().NodeSchema',
     ],
     [
       'effect',
@@ -207,8 +207,8 @@ describe('makeSchemaDeclarations', () => {
       'arktype',
       [
         'export const TagSchema=type("string")',
-        'export const ASchema=scope({TagSchema:TagSchema,BSchema:{"a?":"ASchema","tag?":"TagSchema"},ASchema:{"b?":"BSchema"}}).export().ASchema',
-        'export const BSchema=scope({TagSchema:TagSchema,BSchema:{"a?":"ASchema","tag?":"TagSchema"},ASchema:{"b?":"BSchema"}}).export().BSchema',
+        'export const ASchema=scope({TagSchema:TagSchema,BSchema:[{"a?":"ASchema","tag?":"TagSchema"},"&",["object",":",(data, ctx) => !globalThis.Array.isArray(data) && typeof data !== "function" || ctx.mustBe("an object")]],ASchema:[{"b?":"BSchema"},"&",["object",":",(data, ctx) => !globalThis.Array.isArray(data) && typeof data !== "function" || ctx.mustBe("an object")]]}).export().ASchema',
+        'export const BSchema=scope({TagSchema:TagSchema,BSchema:[{"a?":"ASchema","tag?":"TagSchema"},"&",["object",":",(data, ctx) => !globalThis.Array.isArray(data) && typeof data !== "function" || ctx.mustBe("an object")]],ASchema:[{"b?":"BSchema"},"&",["object",":",(data, ctx) => !globalThis.Array.isArray(data) && typeof data !== "function" || ctx.mustBe("an object")]]}).export().BSchema',
       ],
     ],
     [
@@ -437,7 +437,7 @@ describe('makeSchemaDeclarations', () => {
   })
 
   it.each(['arktype', 'typebox'] as const)(
-    '%s: a cycle member keeps its name when the mapping key of that name resolves to no schema',
+    '%s: a cycle member whose name is a mapping key that resolves to no schema has no value of its own (#150)',
     (lib) => {
       const nodes = {
         Leaf: { type: 'object', required: ['type'], properties: { type: { type: 'string' } } },
@@ -465,7 +465,9 @@ describe('makeSchemaDeclarations', () => {
       const code = makeSchemaDeclarations(nodes as never, makeAdapter(lib)).map((d) => d.code)[1]
       expect(code).not.toContain(`"type":"'NodeSchema'"`)
       expect(code).not.toContain('Literal("NodeSchema")')
-      expect(code).toContain(lib === 'arktype' ? `{"type":"'Node'"}` : 'Type.Literal("Node")')
+      // The explicit entry keeps the key, so the local member is left unconstrained.
+      expect(code).not.toContain(lib === 'arktype' ? `{"type":"'Node'"}` : 'Type.Literal("Node")')
+      expect(code).toContain(lib === 'arktype' ? `{"type":"'leaf'"}` : 'Type.Literal("leaf")')
     },
   )
 
@@ -499,7 +501,7 @@ describe('makeSchemaDeclarations', () => {
 
   it('imports scope when arktype needs a cyclic container', () => {
     expect(makeSchemasCode({ schemas: selfCycle }, arktype)).toBe(
-      'import { scope } from \'arktype\'\n\nexport const NodeSchema=scope({NodeSchema:{"children?":"NodeSchema[]"}}).export().NodeSchema\n',
+      'import { scope } from \'arktype\'\n\nexport const NodeSchema=scope({NodeSchema:[{"children?":"NodeSchema[]"},"&",["object",":",(data, ctx) => !globalThis.Array.isArray(data) && typeof data !== "function" || ctx.mustBe("an object")]]}).export().NodeSchema\n',
     )
   })
 
@@ -712,6 +714,30 @@ describe('generated schemas type-check and run', () => {
         exportTypes: true,
       })
       expect(typecheck(`${lib}-mutual.ts`, code)).toBe('')
+    },
+  )
+
+  it(
+    'arktype: a cycle with a wrapper inside the scope type-checks (#102)',
+    { timeout: 30_000 },
+    () => {
+      const schemas = {
+        Node: {
+          type: 'object',
+          properties: {
+            kids: {
+              type: 'array',
+              items: { $ref: '#/components/schemas/Node' },
+              'x-brand': 'Kids',
+            },
+          },
+        },
+      }
+      const code = makeSchemasCode({ schemas } as never, makeAdapter('arktype'), {
+        exportTypes: true,
+      })
+      expect(code).toContain('(()=>{const $=scope({')
+      expect(typecheck('arktype-scope-wrapper.ts', code)).toBe('')
     },
   )
 
@@ -959,6 +985,72 @@ describe('declarations that carry more than the default import', () => {
   )
 })
 
+describe('recursive nullable property types (#204)', () => {
+  const schemas = {
+    Node: {
+      type: 'object',
+      properties: {
+        en: { type: 'string', nullable: true, enum: ['a', 'b'] },
+        one: { nullable: true, oneOf: [{ type: 'string', enum: ['a'] }, { type: 'integer' }] },
+        any: { nullable: true, anyOf: [{ type: 'string' }, { type: 'integer' }] },
+        all: { nullable: true, allOf: [{ type: 'object', properties: { x: { type: 'string' } } }] },
+        plain: { type: 'string', enum: ['a', 'b'] },
+        literal: { type: ['string', 'null'], const: 'a' },
+        ref: { nullable: true, $ref: '#/components/schemas/Node' },
+        child: { $ref: '#/components/schemas/Node' },
+      },
+    },
+  } satisfies { [key: string]: Schema }
+  it.each(['zod', 'valibot', 'effect'] as const)(
+    '%s: the helper matches the nullable schema',
+    { timeout: 30_000 },
+    (lib) => {
+      const code = makeSchemasCode({ schemas }, makeAdapter(lib))
+      const source = [
+        code,
+        'const valid: NodeType = { en: null, one: null, any: null, all: null, literal: null, ref: null, child: { en: null } }',
+        '// @ts-expect-error a non-nullable enum still excludes null',
+        'const invalid: NodeType = { plain: null }',
+      ].join('\n')
+      expect(typecheck(`nullable-cycle-${lib}.ts`, source, exactOptional)).toBe('')
+    },
+  )
+})
+
+describe('recursive 64-bit integer property types (#219)', () => {
+  const schemas = {
+    Node: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        size: { type: 'integer', format: 'int64' },
+        count: { type: 'integer', format: 'uint64' },
+        sizes: { type: 'array', items: { type: 'integer', format: 'int64' } },
+        small: { type: 'integer', format: 'int32' },
+        ratio: { type: 'number', format: 'double' },
+        child: { $ref: '#/components/schemas/Node' },
+      },
+    },
+  } as unknown as { [key: string]: Schema }
+
+  // Valibot is left out: `v.GenericSchema<NodeType>` also names the input, which takes a
+  // string or a number for a 64-bit integer, so it needs the input type of #206 first.
+  it.each(['zod', 'effect'] as const)(
+    '%s: the helper type is a bigint where the schema decodes to one',
+    { timeout: 30_000 },
+    (lib) => {
+      const code = makeSchemasCode({ schemas }, makeAdapter(lib))
+      const source = [
+        code,
+        'const valid: NodeType = { size: 1n, count: 2n, sizes: [3n], small: 4, ratio: 0.5, child: { size: 5n } }',
+        '// @ts-expect-error a 64-bit integer is not a number',
+        'const invalid: NodeType = { size: 1 }',
+      ].join('\n')
+      expect(typecheck(`int64-cycle-${lib}.ts`, source, exactOptional)).toBe('')
+    },
+  )
+})
+
 describe('discriminators across collision renames and cycles (#103)', () => {
   const renamed = {
     'Foo-Bar': { type: 'object', properties: { type: { type: 'string' } } },
@@ -1016,7 +1108,28 @@ describe('discriminators across collision renames and cycles (#103)', () => {
     expect(code).toContain('z.literal("FooBar")')
   })
 
-  it('zod: a renamed member whose name is an external mapping key takes its schema key', () => {
+  it('zod: a plain member whose name is an external mapping key has no value of its own (#150)', () => {
+    const schemas = {
+      A: { type: 'object', properties: { type: { type: 'string' } } },
+      B: { type: 'object', properties: { type: { type: 'string' } } },
+      U: {
+        oneOf: [{ $ref: '#/components/schemas/A' }, { $ref: '#/components/schemas/B' }],
+        discriminator: {
+          propertyName: 'type',
+          // A file reference is another document here, even one that names this file: a
+          // bundled document holds only local references.
+          mapping: { B: './openapi.yaml#/components/schemas/B' },
+        },
+      },
+    }
+    const code = makeSchemaDeclarations(schemas as never, makeAdapter('zod')).map((d) => d.code)[2]
+    expect(code).not.toContain('z.literal("B")')
+    expect(code).toContain('z.literal("A")')
+    // The member keeps no constraint of its own, and the external entry is not replaced.
+    expect(code).not.toContain('z.intersection(BSchema')
+  })
+
+  it('zod: a renamed member whose name is an external mapping key has no value of its own (#150)', () => {
     const schemas = {
       ...renamed,
       U: {
@@ -1026,7 +1139,7 @@ describe('discriminators across collision renames and cycles (#103)', () => {
     }
     const code = makeSchemaDeclarations(schemas as never, makeAdapter('zod')).map((d) => d.code)[2]
     expect(code).not.toContain('FooBar2"')
-    expect(code).toContain('z.literal("FooBar")')
+    expect(code).not.toContain('z.literal("FooBar")')
   })
 
   it('renames a mapping target once inside a cycle, beside an outside $ref', () => {

@@ -1,5 +1,59 @@
 # oas-truth
 
+## 0.13.9
+
+### Patch Changes
+
+- [#210](https://github.com/nakita628/truth/pull/210) [`2af0075`](https://github.com/nakita628/truth/commit/2af0075e0161f8ded042b4342fe3a9c83828ff68) Thanks [@Cynnamoroll](https://github.com/Cynnamoroll)! - Keep `null` in recursive component helper types for nullable enums, literals, references, and schema combinations.
+
+## 0.13.8
+
+### Patch Changes
+
+- [#450](https://github.com/nakita628/truth/pull/450) [`6352421`](https://github.com/nakita628/truth/commit/63524214e9b7f42a769f61c2fabde5fde23c3817) Thanks [@nakita628](https://github.com/nakita628)! - The helper type of a recursive component spells an `integer` with `format: int64`, `uint64` or `bigint` as `bigint`, which is what the Zod and Effect schemas decode it to. It was `number`, so the annotated declaration did not type-check (`TS2322`).
+
+## 0.13.7
+
+### Patch Changes
+
+- [#447](https://github.com/nakita628/truth/pull/447) [`0251faa`](https://github.com/nakita628/truth/commit/0251faa72d1f08f7c79392630f715c11e8c988c1) Thanks [@nakita628](https://github.com/nakita628)! - `parseOpenAPI` reads an OpenAPI 3.2 document. It used to stop with `Unsupported OpenAPI version: 3.2.0`, because swagger-parser's list of versions ends at 3.1.2.
+
+## 0.13.6
+
+### Patch Changes
+
+- [#300](https://github.com/nakita628/truth/pull/300) [`a2fcde8`](https://github.com/nakita628/truth/commit/a2fcde8ed97de383c6432d420e1bab82c778e981) Thanks [@nakita628](https://github.com/nakita628)! - A header or parameter given by `content` now reads the same in every slot. Inside a response, request body, path item or callback, a JSON `content` header or parameter is parsed before the check, as `components.headers` and `components.parameters` already parse it. A `content` entry that is a `$ref` to `components.mediaTypes` is resolved. A parameter whose `content` is not JSON is read as plain text, not split by its location's default style.
+- Updated dependencies [[`a2fcde8`](https://github.com/nakita628/truth/commit/a2fcde8ed97de383c6432d420e1bab82c778e981)]:
+  - schema-truth@0.15.17
+
+## 0.13.5
+
+### Patch Changes
+
+- [#283](https://github.com/nakita628/truth/pull/283) [`abd6b90`](https://github.com/nakita628/truth/commit/abd6b9021843fedc22e561ba83f21f8c1d309b69) Thanks [@nakita628](https://github.com/nakita628)! - ArkType: inside a scope, `x-readonly`, `x-brand` and the code-extension wrappers are written as a thunk through the scope (`() => $.type(def).readonly()`), so a wrapped definition that names a scope alias loads instead of throwing "is unresolvable". oas-truth declares such a `$`-named scope in its cyclic declarations.
+- Updated dependencies [[`abd6b90`](https://github.com/nakita628/truth/commit/abd6b9021843fedc22e561ba83f21f8c1d309b69)]:
+  - schema-truth@0.15.13
+
+## 0.13.4
+
+### Patch Changes
+
+- [#273](https://github.com/nakita628/truth/pull/273) [`1af0746`](https://github.com/nakita628/truth/commit/1af074654d6598ba2f402550a09aaf90140bd21a) Thanks [@nakita628](https://github.com/nakita628)! - Never overwrite an explicit discriminator `mapping` entry: a key whose target is in another document (`Foo: other.yaml#/Foo`) now stays as written, and a cycle member or renamed member whose name spells it gets no value of its own, as for a key that resolves here ([#74](https://github.com/nakita628/truth/issues/74)).
+- Updated dependencies [[`1af0746`](https://github.com/nakita628/truth/commit/1af074654d6598ba2f402550a09aaf90140bd21a)]:
+  - schema-truth@0.15.11
+
+## 0.13.3
+
+### Patch Changes
+
+- [#271](https://github.com/nakita628/truth/pull/271) [`bdc4eab`](https://github.com/nakita628/truth/commit/bdc4eabaf585e8fa911d267bf9427b69f4619c06) Thanks [@nakita628](https://github.com/nakita628)! - Throw a clear error naming the slot and the pointer when a schema refers back to itself as an object (a dereferenced document's `s.properties.self = s`), instead of overflowing the stack.
+
+## 0.13.2
+
+### Patch Changes
+
+- [#245](https://github.com/nakita628/truth/pull/245) [`c8b0a08`](https://github.com/nakita628/truth/commit/c8b0a08652d0c43db9f91745b6df1e30116bcdb2) Thanks [@nakita628](https://github.com/nakita628)! - Inline schemas (headers, parameters, media types and `makeSchemaReplacements`) render a `$ref` by its collision rename, as component declarations do; a discriminator member that is a component alias takes the own values of the schema it names; and a header or parameter given by `content` is declared from the schema of its media type, its JSON text parsed before the check, for the libraries that can parse it (Zod, Valibot, ArkType, Effect). `ToExpressionOptions` gains `contentType` and `ComponentAdapter` gains `readsContentType`.
+
 ## 0.13.1
 
 ### Patch Changes

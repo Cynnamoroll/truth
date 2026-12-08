@@ -18,9 +18,11 @@ export function makeRequestBodiesDeclarations(
     const ident = toIdentifierPascalCase(name)
     const varName = `${ident}RequestBody`
     const replacements = makeSchemaReplacements(body, adapter, {
+      label: `components.requestBodies.${name}`,
       slot: 'request-content',
       ...(options?.identifiers && { identifiers: options.identifiers }),
       ...(components.schemas && { schemas: components.schemas }),
+      ...(components.mediaTypes && { mediaTypes: components.mediaTypes }),
     })
     return {
       name,

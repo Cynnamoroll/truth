@@ -7,15 +7,19 @@ import {
   isSchemaObject,
   isShapelessMember,
   isStringWireLocation,
+  isUntypedObjectCheck,
 } from '../../guard/index.js'
 import { bigintValueLiteral } from '../../helper/bigint.js'
 import {
   additionalBesideCombinator,
+  objectBesideCombinator,
+  checkOnlySplit,
   enumWithoutWrappedNull,
   constraintChecks,
   deepEqualExpression,
   discriminatedMembers,
   evaluatedProperties,
+  isKeyCheckedUnion,
   foldAllOfMembers,
   impliedWireType,
   isKeywordOnlyMember,
@@ -33,15 +37,18 @@ import {
   wireArrayOnce,
   wireNullText,
   wireNumericKind,
+  mixedWireTexts,
+  mixedWireRead,
   zodWrap as _zodWrap,
-  regexConstructor,
+  regexScope,
+  untypedObjectSchema,
 } from '../../helper/index.js'
 import type { CodeExtensionOptions } from '../../helper/index.js'
 import type { EmitOptions } from '../../options/index.js'
 import type { JSONSchema } from '../../parser/index.js'
 import {
   issueMessageExpression,
-  makeSafeKey,
+  makeOwnKey,
   normalizeTypes,
   zodError,
   zodErrorPart,
@@ -155,7 +162,8 @@ function forwardKeyIssues(message: string | undefined) {
 }
 
 /**
- * An `allOf` with `patternProperties` or `unevaluatedProperties` beside it: the members'
+ * An `allOf`, `anyOf` or `oneOf` with `patternProperties` or `unevaluatedProperties` beside
+ * it (#381): the members'
  * objects strip what they do not declare, so the keys are checked on the input before it
  * is parsed — a key a pattern matches against that pattern's schema, a key no member
  * evaluates against `unevaluatedProperties`. `inner` as given when there is nothing to check.
@@ -176,10 +184,12 @@ function objectKeysCheck(
       : undefined
   if (patterns.length === 0 && evaluated === undefined) return inner
   const patternMessage = schema['x-patternProperties-message']
+  // Each pattern is compiled once per check, ahead of the key loop.
+  const regexes = regexScope()
   const patternChecks = patterns
     .map(
       ([pattern, propSchema]) =>
-        `if(${regexConstructor(pattern)}.test(k)){const result=${zod(propSchema, rootName, isZod, options)}.safeParse(v);if(!result.success){${forwardKeyIssues(patternMessage)}}}`,
+        `if(${regexes.name(pattern)}.test(k)){const result=${zod(propSchema, rootName, isZod, options)}.safeParse(v);if(!result.success){${forwardKeyIssues(patternMessage)}}}`,
     )
     .join('')
   const message = schema['x-unevaluatedProperties-message']
@@ -187,12 +197,12 @@ function objectKeysCheck(
     evaluated === undefined
       ? ''
       : unlessEvaluated(
-          isEvaluatedKeyExpression(evaluated, 'k'),
+          isEvaluatedKeyExpression(evaluated, 'k', regexes),
           unevaluatedSchema === undefined
             ? `ctx.issues.push({code:'custom',input:o,path:[k],message:${message === undefined ? '`Unrecognized key: "${k}"`' : JSON.stringify(message)}})`
             : `const result=${zod(unevaluatedSchema, rootName, isZod, options)}.safeParse(v);if(!result.success){${forwardKeyIssues(message)}}`,
         )
-  return `(()=>{const Schema=${inner};return z.unknown().check((ctx)=>{const o=ctx.value;if(typeof o!=='object'||o===null||Array.isArray(o))return;for(const [k,v] of Object.entries(o)){${patternChecks}${unevaluatedCheck}}}).pipe(Schema)})()`
+  return `(()=>{const Schema=${inner};return z.unknown().check((ctx)=>{const o=ctx.value;if(typeof o!=='object'||o===null||globalThis.Array.isArray(o))return;${regexes.declare()}for(const [k,v] of globalThis.Object.entries(o)){${patternChecks}${unevaluatedCheck}}}).pipe(Schema)})()`
 }
 
 function node(
@@ -204,6 +214,10 @@ function node(
   // `additionalProperties` beside a combinator holds the keys the node itself leaves.
   const split = additionalBesideCombinator(schema, options?.definitions)
   if (split !== undefined) return node(split, rootName, isZod, options)
+  // Object keywords beside a combinator hold the keys the node names.
+  const split2 = objectBesideCombinator(schema, options?.definitions)
+  const checkOnly = split2 === undefined ? undefined : checkOnlySplit(split2, options?.definitions)
+  if (split2 !== undefined && checkOnly === undefined) return node(split2, rootName, isZod, options)
   const isStringWireParam = isStringWireLocation(options?.paramIn)
   const isWireCoerced = isStringWireParam && schema['x-coerce'] !== false
   const codeExtOpts: CodeExtensionOptions =
@@ -215,6 +229,16 @@ function node(
       ...(options?.definitions !== undefined && { definitions: options.definitions }),
     })
   const readonly = (v: string) => (options?.readonly ? `${v}.readonly()` : v)
+  // The combinator transforms values, so its output cannot merge with the object member's:
+  // the member checks the input and the combinator alone parses it (#261).
+  if (checkOnly !== undefined) {
+    const member: string = node(checkOnly.objectMember, rootName, isZod, options)
+    const combinator: string = node(checkOnly.combinator, rootName, isZod, options)
+    return zodWrap(
+      `z.any().refine((input)=>${member}.safeParse(input).success).pipe(${combinator})`,
+      checkOnly.outer,
+    )
+  }
   const wireArray = (v: string) =>
     isStringWireParam ? `z.preprocess(${wireArrayOnce('val')},${v})` : v
   // A literal schema behind what reads its input into the literal's type: on the wire the
@@ -226,6 +250,10 @@ function node(
     }
     if (isWireCoerced && values.every((v) => typeof v === 'boolean')) {
       return `z.stringbool().pipe(${literal})`
+    }
+    const texts = isWireCoerced ? mixedWireTexts(values) : undefined
+    if (texts !== undefined && texts.length > 0) {
+      return `z.preprocess((val)=>${mixedWireRead(texts, 'val', isInt64(schema))},${literal})`
     }
     return undefined
   }
@@ -260,6 +288,8 @@ function node(
     // ZodIntersection (from allOf) is not compatible with discriminatedUnion, so
     // fall back to xor when oneOf contains a $ref or allOf member.
     const hasRefOrAllOf = schema.oneOf.some((s) => s.$ref !== undefined || s.allOf !== undefined)
+    // A union wrapped in its key check is no object a discriminated union can read (#381).
+    const isDiscriminable = !hasRefOrAllOf && !schema.oneOf.some(isKeyCheckedUnion)
     // A referenced member is held to the discriminator values that select it, so members
     // that overlap (subtypes of one base) do not both match.
     const discriminated = hasRefOrAllOf
@@ -273,27 +303,37 @@ function node(
         values.length === 1
           ? `z.literal(${JSON.stringify(values[0])})`
           : `z.enum(${JSON.stringify(values)})`
-      return `z.intersection(${member},z.object({${makeSafeKey(discriminated.propertyName)}:${literal}}))`
+      return `z.intersection(${member},z.object({${makeOwnKey(discriminated.propertyName)}:${literal}}))`
     })
-    const oneOfMessage = schema['x-oneOf-message']
+    const oneOfMessage = schema['x-oneOf-message'] ?? schema['x-error-message']
     const errorPart = zodErrorPart(oneOfMessage)
     // The text `1` is both a number and a stringbool once coerced, so on the wire the
     // first member that reads it wins rather than every match failing the other.
     const z =
-      discriminator && !hasRefOrAllOf
+      discriminator && isDiscriminable
         ? `z.discriminatedUnion('${discriminator}',[${schemas.join(',')}]${errorPart})`
         : isWireCoerced
           ? `z.union([${schemas.join(',')}]${errorPart})`
           : `z.xor([${schemas.join(',')}]${errorPart})`
-    return zodWrap(z, schema)
+    return zodWrap(objectKeysCheck(z, schema, rootName, isZod, options), schema)
   }
 
   if (schema.anyOf) {
     if (schema.anyOf.length === 0) return zodWrap('z.any()', schema)
     const schemas = schema.anyOf.map((s) => zod(s, rootName, isZod, options))
-    const anyOfMessage = schema['x-implication-message'] ?? schema['x-anyOf-message']
+    const anyOfMessage =
+      schema['x-implication-message'] ?? schema['x-anyOf-message'] ?? schema['x-error-message']
     const errorPart = zodErrorPart(anyOfMessage)
-    return zodWrap(`z.union([${schemas.join(',')}]${errorPart})`, schema)
+    return zodWrap(
+      objectKeysCheck(
+        `z.union([${schemas.join(',')}]${errorPart})`,
+        schema,
+        rootName,
+        isZod,
+        options,
+      ),
+      schema,
+    )
   }
 
   if (schema.allOf) {
@@ -438,7 +478,7 @@ function node(
     const base = itemsMessage ? elementMessageWrap(arrayBase, itemsMessage) : arrayBase
     const unique =
       schema.uniqueItems === true
-        ? `.refine((val)=>new Set(val).size===val.length${uniqueError})`
+        ? `.refine((val)=>new globalThis.Set(val).size===val.length${uniqueError})`
         : ''
     // v3.0: contains / minContains / maxContains as separate refines for
     // independent error messages (silent-bug fix).
@@ -509,6 +549,14 @@ function node(
   // An `allOf` member that is only `additionalProperties` still constrains every value.
   if (typeof schema.additionalProperties === 'object') {
     return readonly(zodWrap(object(schema, rootName, isZod, options), schema))
+  }
+  // Keywords that read an object's keys, with no `type`, hold only when the value is one.
+  if (isUntypedObjectCheck(schema)) {
+    const objectSchema = zod(untypedObjectSchema(schema), rootName, isZod, options)
+    return zodWrap(
+      `z.any().refine((val)=>typeof val!=='object'||val===null||globalThis.Array.isArray(val)||${objectSchema}.safeParse(val).success${zodErrorPart(schema['x-error-message'])})`,
+      schema,
+    )
   }
 
   return zodWrap('z.any()', schema)

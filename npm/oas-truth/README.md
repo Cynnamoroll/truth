@@ -26,7 +26,8 @@ if (result.ok) {
 `parseOpenAPI` does the following:
 
 - OpenAPI documents (`.json` / `.yaml` / `.yml` files and `http://` / `https://` URLs) are bundled
-  with `@apidevtools/swagger-parser` to resolve external `$ref`s
+  with `@apidevtools/swagger-parser` to resolve external `$ref`s. OpenAPI 3.0, 3.1 and 3.2
+  are read; a 3.2 document comes back with its own `openapi` version
 - TypeSpec files (`.tsp`) are compiled with `@typespec/compiler` and then bundled; the compiler is
   loaded only for a `.tsp` input
 - Returns `{ ok: true, value } | { ok: false, error }` and never throws: an
@@ -44,7 +45,8 @@ dependency order. `makeSchemaDeclarations` returns the same declarations one by 
 Recursive `$ref` cycles keep a helper type so the const can be annotated (`z.ZodType<NodeType>`,
 `v.GenericSchema<NodeType>`, `Schema.Codec<NodeType, unknown>`). The Effect annotation leaves the
 encoded side free and the services `never`, so the declaration still decodes and passes to
-`Schema.toStandardSchemaV1`. That helper matches what the library
+`Schema.toStandardSchemaV1`. Nullable enums, literals, references and schema combinations keep
+`null` in the helper type, including when they appear inside a recursive property. That helper matches what the library
 infers — `| undefined` on Valibot optionals, `readonly` arrays on Effect — so it
 type-checks under `exactOptionalPropertyTypes`. ArkType cycles become
 `scope({...}).export().Member`; that declaration's `importLine` is then

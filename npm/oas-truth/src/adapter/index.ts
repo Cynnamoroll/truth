@@ -64,6 +64,11 @@ export type ToExpressionOptions = {
   readonly style?: ParamStyle
   readonly explode?: boolean
   readonly allowEmptyValue?: boolean
+  /**
+   * The media type of a parameter given by `content` instead of `schema`: with a JSON media
+   * type, schema-truth parses the parameter's text as JSON before checking it.
+   */
+  readonly contentType?: string
 }
 
 /**
@@ -158,6 +163,12 @@ export type ComponentAdapter = {
     externals: readonly string[],
   ) => string
   readonly reservedTypeNames?: readonly string[]
+  /**
+   * The library reads `contentType` (a header or parameter given by `content`): with a JSON
+   * media type it parses the text before the check. Without it, such a header or parameter
+   * gets no declaration, since one would check the raw text against the schema.
+   */
+  readonly readsContentType?: boolean
 }
 
 /** A generated identifier (`TagSchema`) is already a registered name — do not wrap it. */
@@ -181,6 +192,7 @@ function wireOptions(paramIn: ParamIn | undefined, options: ToExpressionOptions 
     ...(options?.style !== undefined && { style: options.style }),
     ...(options?.explode !== undefined && { explode: options.explode }),
     ...(options?.allowEmptyValue !== undefined && { allowEmptyValue: options.allowEmptyValue }),
+    ...(options?.contentType !== undefined && { contentType: options.contentType }),
   }
 }
 
@@ -267,13 +279,23 @@ function stripEffectSuspend(code: string) {
  * references that leave the cycle.
  */
 function renderArktypeCyclic(varName: string, containerExpr: string, externals: readonly string[]) {
+  const aliases = externals.map((ref) => `${ref}:${ref}`)
+  // A scope its own entries reach through `$.type` (a wrapper inside the scope, #102) is
+  // named `$`, so it is declared in an expression of its own.
+  const named = /const \$ = scope\(\{([\s\S]*)\}\)\s*const types = \$\.export\(\)/u.exec(
+    containerExpr,
+  )?.[1]
+  if (named !== undefined) {
+    return `(()=>{const $=scope({${[...aliases, named].join(',')}});return $.export().${varName}})()`
+  }
   const body = /scope\(\{([\s\S]*)\}\)\.export\(\)/u.exec(containerExpr)?.[1]
   if (body === undefined) return containerExpr
-  return `scope({${[...externals.map((ref) => `${ref}:${ref}`), body].join(',')}}).export().${varName}`
+  return `scope({${[...aliases, body].join(',')}}).export().${varName}`
 }
 
 function makeZodAdapter(): ComponentAdapter {
   return {
+    readsContentType: true,
     ...expressionMethods(
       (schema, paramIn, options) =>
         schemaToZod(toJsonSchema(schema), {
@@ -304,6 +326,7 @@ function makeZodAdapter(): ComponentAdapter {
 
 function makeValibotAdapter(): ComponentAdapter {
   return {
+    readsContentType: true,
     ...expressionMethods(
       (schema, paramIn, options) =>
         schemaToValibot(toJsonSchema(schema), {
@@ -363,6 +386,7 @@ function makeArktypeAdapter(): ComponentAdapter {
     },
     renderCyclic: renderArktypeCyclic,
     reservedTypeNames: ['type', 'scope'],
+    readsContentType: true,
     withRef(expr, ref) {
       return isBareIdent(expr) ? expr : `${expr}.configure({ref:${JSON.stringify(ref)}})`
     },
@@ -423,6 +447,7 @@ function makeEffectAdapter(): ComponentAdapter {
     },
     cyclicTypeStyle: { readonlyArrays: true },
     reservedTypeNames: ['Schema', 'Effect'],
+    readsContentType: true,
     withRef(expr, ref) {
       return isBareIdent(expr) ? expr : `${expr}.annotate({identifier:${JSON.stringify(ref)}})`
     },

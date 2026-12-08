@@ -766,7 +766,7 @@ export type Root = typeof Root.Type`
 
 type _Root = {readonly ts?: _Timestamp}
 
-type _Timestamp = Date
+type _Timestamp = globalThis.Date
 
 const Timestamp: Schema.Schema<_Timestamp> = Schema.Date
 
@@ -970,7 +970,7 @@ export type Root = typeof Root.Type`
     })
     const expected = `import { Schema } from "effect"
 
-export const Loose = Schema.Struct({name:Schema.String})
+export const Loose = Schema.StructWithRest(Schema.Struct({name:Schema.String}),[Schema.Record(Schema.String,Schema.Unknown)])
 
 export type Loose = typeof Loose.Type`
     expect(result).toBe(expected)
@@ -1259,5 +1259,70 @@ export const Id = Schema.String.pipe(Schema.brand("Id"))
 export type Id = typeof Id.Type`
       expect(result).toBe(expected)
     })
+  })
+})
+
+describe('#292: an enum member no wire text reads as', () => {
+  it('is named in a comment above the import', () => {
+    const result = schemaToEffect(
+      { title: 'Query', type: 'object', properties: { level: { enum: ['1', 1, 2] } } },
+      { paramIn: 'query', exportType: false },
+    )
+    expect(result.split('\n\n').slice(0, 2)).toStrictEqual([
+      '// ⚠️ enum member 1 is never read from the wire: its text "1" reads as the string member',
+      'import { Schema, SchemaTransformation } from "effect"',
+    ])
+  })
+})
+
+describe('#409: a union member no wire text reads as', () => {
+  it('is named in a comment above the import', () => {
+    const result = schemaToEffect(
+      {
+        title: 'Query',
+        type: 'object',
+        properties: { level: { anyOf: [{ const: '1' }, { const: 1 }] } },
+      },
+      { paramIn: 'query', exportType: false },
+    )
+    expect(result.split('\n\n').slice(0, 2)).toStrictEqual([
+      '// ⚠️ union member 1 is never read from the wire: its text "1" reads as the earlier member "1"',
+      'import { Schema, SchemaTransformation } from "effect"',
+    ])
+  })
+})
+
+describe('#423: a union member no wire text reads as, past a member of another kind', () => {
+  it('is named in a comment above the import', () => {
+    const result = schemaToEffect(
+      {
+        title: 'Query',
+        type: 'object',
+        properties: { flag: { anyOf: [{ type: 'boolean' }, { const: 1 }] } },
+      },
+      { paramIn: 'query', exportType: false },
+    )
+    expect(result.split('\n\n').slice(0, 2)).toStrictEqual([
+      '// ⚠️ union member 1 is never read from the wire: its text "1" reads as the earlier boolean member',
+      'import { Schema, SchemaTransformation } from "effect"',
+    ])
+  })
+})
+
+describe('#421: a union member no wire text reads as, past a $ref member', () => {
+  it('is named in a comment above the import', () => {
+    const result = schemaToEffect(
+      {
+        title: 'Query',
+        type: 'object',
+        $defs: { One: { const: '1' } },
+        properties: { level: { anyOf: [{ $ref: '#/$defs/One' }, { const: 1 }] } },
+      },
+      { paramIn: 'query', exportType: false },
+    )
+    expect(result.split('\n\n').slice(0, 2)).toStrictEqual([
+      '// ⚠️ union member 1 is never read from the wire: its text "1" reads as the earlier member "1"',
+      'import { Schema, SchemaTransformation } from "effect"',
+    ])
   })
 })

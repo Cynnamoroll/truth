@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
+import { Ids as Int64ArrayDefault } from '../int64-array-default/output.ts'
 import * as z from 'zod'
 import { User as DefsUser } from '../$defs/output.ts'
 import { Config as AdditionalPropertiesConfig } from '../additional-properties/output.ts'
@@ -15,6 +16,13 @@ import { Ids as ParamFormNoExplodeIds } from '../param-form-no-explode/output.ts
 import { Payload as ParamJsonContentPayload } from '../param-json-content/output.ts'
 import { Formats as StringFormats } from '../string-formats/output.ts'
 import { Query as WireQuery } from '../wire-query/output.ts'
+import { Query as WireEnumShadowed } from '../wire-enum-shadowed/output.ts'
+import { Query as WireAllOfDefault } from '../wire-allof-default/output.ts'
+import { Query as WireEnumInt64 } from '../wire-enum-int64/output.ts'
+import { Query as WireConstUnion } from '../wire-const-union/output.ts'
+import { Query as WireConstUnionMixed } from '../wire-const-union-mixed/output.ts'
+import { Query as WireDefaultReader } from '../wire-default-reader/output.ts'
+import { Query as WireConstUnionRefEnum } from '../wire-const-union-ref-enum/output.ts'
 import { Filter as DiscriminatorOwnValuesFilter } from '../discriminator-own-values/output.ts'
 import { Schema as UnevaluatedBranchesSchema } from '../unevaluated-branches/output.ts'
 import { Schema as PropertyNamesEnumSchema } from '../property-names-enum/output.ts'
@@ -33,6 +41,7 @@ import { NotString } from '../not/output.ts'
 import { Shape } from '../oneof/output.ts'
 import { Config as ReadonlyConfig } from '../readonly/output.ts'
 import { Schema as SelfRefSchema } from '../self-reference/output.ts'
+import { Patterns as PatternEngines } from '../pattern-engines/output.ts'
 import { Schema as SimpleSchema } from '../simple/output.ts'
 import { Order as SplitNestedOrder } from '../split-nested/output.ts'
 import { User as SplitRefsUser } from '../split-refs/output.ts'
@@ -41,6 +50,17 @@ import { Shadowed as UnevaluatedShadowed } from '../unevaluated-shadowed/output.
 import { OwnKeys as DependentOwnKeys } from '../dependent-own-keys/output.ts'
 import { KeyChecks } from '../object-key-keywords/output.ts'
 import { Closed } from '../additional-beside-allof/output.ts'
+import { Proto } from '../proto-key/output.ts'
+import { Open as OpenObjectKeys } from '../open-object-keys/output.ts'
+import { Siblings as SiblingObjectKeys } from '../sibling-object-keys/output.ts'
+import { Beside } from '../combinator-beside/output.ts'
+import { Shadowed } from '../allof-shadowed-key/output.ts'
+import { Unevaluated } from '../unevaluated-union/output.ts'
+import { UnionKeys } from '../unevaluated-union-keys/output.ts'
+import { InnerDefault } from '../allof-inner-default/output.ts'
+import { Settings as AllOfMemberDefault } from '../allof-member-default/output.ts'
+import { Transformed as SiblingTransformed } from '../sibling-object-transform/output.ts'
+import { Object as ShadowedObject } from '../shadowed-globals/output.ts'
 
 describe('zod fixtures: error-messages runtime', () => {
   it('valid input passes', () => {
@@ -1011,5 +1031,358 @@ describe('allof-keyword-messages (#145)', () => {
 describe('allof-keyword-messages shared message (#145)', () => {
   it('reports a message two keywords share once', () => {
     expect(Messaged.safeParse({ s: 'b' }).error?.issues.map((i) => i.message)).toStrictEqual(['bad'])
+  })
+})
+
+describe('proto-key (#161)', () => {
+  it('fills an object default with __proto__ as an own key', () => {
+    const out = Proto.parse(JSON.parse('{"__proto__":{"a":"x"}}'))
+    expect(Object.hasOwn(out.opts ?? {}, '__proto__')).toBe(true)
+  })
+})
+
+describe('open-object-keys (#170)', () => {
+const openObjectAccepts = [{ merged: { a: 'x', b: 'y' } }, { open: { a: 'x', extra: 1 } }, { counted: { a: 1, b: 2 } }, { cond: { a: 'x', b: 'y' } }, { cond: { a: 'y' } }]
+const openObjectRejects = [{ merged: { a: 'x' } }, { counted: { a: 1 } }, { cond: { a: 'x' } }]
+
+  it.each(openObjectAccepts)('accepts %j', (value) => {
+    expect(OpenObjectKeys.safeParse(value).success).toBe(true)
+  })
+  it.each(openObjectRejects)('rejects %j', (value) => {
+    expect(OpenObjectKeys.safeParse(value).success).toBe(false)
+  })
+  it('keeps the undeclared keys of an open object', () => {
+    expect(OpenObjectKeys.parse({ open: { a: 'x', extra: 1 } })).toStrictEqual({ open: { a: 'x', extra: 1 } })
+  })
+})
+
+describe('sibling-object-keys (#179)', () => {
+  it.each([
+    { bare: { a: 'x' } },
+    { required: { a: 'x' } },
+    { either: { kind: 1, a: 'x' } },
+    { numberOrObject: 5 },
+    { stringOrObject: 'x' },
+  ])('accepts %j', (value) => {
+    expect(SiblingObjectKeys.safeParse(value).success).toBe(true)
+  })
+
+  it.each([
+    { bare: { a: 1 } },
+    { required: {} },
+    { required: { a: 5 } },
+    { either: { a: 'x' } },
+    { numberOrObject: { a: 1 } },
+    { stringOrObject: { a: 1 } },
+  ])('rejects %j', (value) => {
+    expect(SiblingObjectKeys.safeParse(value).success).toBe(false)
+  })
+})
+
+describe('sibling-object-transform: a transforming combinator is parsed alone (#261)', () => {
+  it('checks the sibling key and decodes the int64 without a merge error', () => {
+    expect(SiblingTransformed.parse({ a: 'x', id: 5 })).toStrictEqual({ id: 5n })
+    expect(SiblingTransformed.safeParse({ id: 5 }).success).toBe(false)
+  })
+})
+
+describe('sibling-object-keys: an untyped node merges and keeps its keys (#261)', () => {
+  it('keeps the sibling key in the output', () => {
+    expect(SiblingObjectKeys.parse({ bare: { a: 'x' } })).toStrictEqual({ bare: { a: 'x' } })
+  })
+})
+
+describe('int64-array-default (#265)', () => {
+  it('fills the default as bigints', () => {
+    expect(Int64ArrayDefault.parse({})).toStrictEqual({ ids: [4n, 5n], nullable: [7n], rows: [{ id: 1n }] })
+  })
+})
+
+describe('shadowed-globals (#337)', () => {
+  it('reads Object through globalThis when a schema is named Object', () => {
+    expect(ShadowedObject.parse({ a: 'x', b: 1 })).toStrictEqual({ a: 'x', b: 1 })
+    expect(ShadowedObject.safeParse({}).success).toBe(false)
+    expect(ShadowedObject.safeParse({ a: 'x' }).success).toBe(false)
+  })
+})
+
+describe('combinator-beside (#321)', () => {
+  const passes = (value: unknown) => Beside.safeParse(value).success
+  it.each([
+    { closed: { a: 'x', b: 'y' } },
+    { closed: { b: 'y' } },
+    { either: 'x' },
+    { either: 1 },
+    { any: true },
+  ])('accepts %j', (value) => {
+    expect(passes(value)).toBe(true)
+  })
+
+  it.each([
+    { closed: { a: 'x' } },
+    { closed: { b: 1 } },
+    { closed: { b: 'y', c: 1 } },
+    { either: true },
+    { any: 1 },
+  ])('rejects %j', (value) => {
+    expect(passes(value)).toBe(false)
+  })
+
+  const messages = (value: unknown) => Beside.safeParse(value).error?.issues.map((i) => i.message)
+  it.each([
+    [{ either: true }, ['a string or a number']],
+    [{ any: 1 }, ['a string or a boolean']],
+  ])('%j reports x-error-message beside the combinator', (value, expected) => {
+    expect(messages(value)).toStrictEqual(expected)
+  })
+})
+
+describe('allof-shadowed-key (#378)', () => {
+  const passes = (value: unknown) => Shadowed.safeParse(value).success
+  it.each([{ merged: { b: 'x' } }, { beside: { b: 'x' } }, { merged: {} }, { beside: {} }])(
+    'accepts %j',
+    (value) => {
+      expect(passes(value)).toBe(true)
+    },
+  )
+
+  it.each([{ merged: { b: 1 } }, { beside: { b: 1 } }])('rejects %j', (value) => {
+    expect(passes(value)).toBe(false)
+  })
+})
+
+describe('unevaluated-union (#381)', () => {
+  const passes = (value: unknown) => Unevaluated.safeParse(value).success
+  it.each([
+    { either: { a: 'x' } },
+    { either: { d: 1 } },
+    { mixed: 's' },
+    { mixed: { a: 'x' } },
+    { beside: { a: 'x', b: 'y' } },
+    // A key any member names counts as evaluated, even one only a failing member names.
+    { either: { a: 'x', d: 's' } },
+  ])('accepts %j', (value) => {
+    expect(passes(value)).toBe(true)
+  })
+
+  it.each([
+    { either: { a: 'x', z: 1 } },
+    { mixed: { a: 'x', z: 1 } },
+    { mixed: 3 },
+    { beside: { a: 'x', b: 'y', z: 1 } },
+    { beside: { a: 'x' } },
+  ])('rejects %j', (value) => {
+    expect(passes(value)).toBe(false)
+  })
+})
+
+describe('unevaluated-union-keys (#388)', () => {
+  const passes = (value: unknown) => UnionKeys.safeParse(value).success
+  it.each([
+    { mixed: 's' },
+    { mixed: { a: 'x', b: 1 } },
+    { patterned: { a: 'x', x1: 'y' } },
+  ])('accepts %j', (value) => {
+    expect(passes(value)).toBe(true)
+  })
+
+  it.each([
+    { mixed: { a: 'x' } },
+    { mixed: { a: 'x', b: 'nope' } },
+    { mixed: { a: 'x', b: 1, z: 1 } },
+    { patterned: { a: 'x', x1: 5 } },
+    { patterned: { a: 'x', z: 'y' } },
+  ])('rejects %j', (value) => {
+    expect(passes(value)).toBe(false)
+  })
+})
+
+describe('allof-inner-default (#391)', () => {
+  const passes = (value: unknown) => InnerDefault.safeParse(value).success
+  it.each([{}, { p: {} }, { p: { b: 'x' } }])('accepts %j', (value) => {
+    expect(passes(value)).toBe(true)
+  })
+
+  it('rejects a mistyped key', () => {
+    expect(passes({ p: { b: 1 } })).toBe(false)
+  })
+})
+
+describe('wire-query: an enum of strings and numbers reads each text as its member (#217)', () => {
+  it.each([['1', 1], ['2', 2], ['none', 'none'], ['3', '3']])('reads %j as %j', (text, value) => {
+    expect(WireQuery.parse({ level: text }).level).toBe(value)
+  })
+  it('refuses a text no member spells', () => {
+    expect(WireQuery.safeParse({ level: '4' }).success).toBe(false)
+  })
+})
+
+describe('wire-enum-shadowed: a member a string member spells (#292)', () => {
+  it('fills a missing parameter with the default member, not its text', () => {
+    expect(WireEnumShadowed.parse({})).toStrictEqual({
+      level: 1,
+      flag: true,
+      ref: 1,
+      wrapped: 1,
+      union: 1,
+    })
+  })
+  it.each([
+    ['1', '1'],
+    ['2', 2],
+  ])('reads %j as %j', (text, value) => {
+    expect(WireEnumShadowed.parse({ level: text }).level).toBe(value)
+  })
+  it('reads the text "true" as the string member', () => {
+    expect(WireEnumShadowed.parse({ flag: 'true' }).flag).toBe('true')
+  })
+})
+
+describe('wire-allof-default: a default in an allOf member of its own (#406)', () => {
+  it('fills a missing parameter with the default', () => {
+    expect(WireAllOfDefault.parse({})).toStrictEqual({ page: 1, level: 1 })
+  })
+  it('reads the text', () => {
+    expect(WireAllOfDefault.parse({ page: '2', level: '2' })).toStrictEqual({ page: 2, level: 2 })
+  })
+})
+
+describe('wire-enum-int64: a 64-bit enum of strings and numbers (#407)', () => {
+  it('reads each number text as the bigint its member is', () => {
+    expect(WireEnumInt64.parse({ rank: '-1', count: '0' })).toStrictEqual({ rank: -1n, count: 0n })
+  })
+  it('reads the other texts as their members', () => {
+    expect(WireEnumInt64.parse({ rank: 'none', count: 'true' })).toStrictEqual({
+      rank: 'none',
+      count: true,
+    })
+  })
+  it('fills a missing parameter with the default', () => {
+    expect(WireEnumInt64.parse({})).toStrictEqual({ rank: 2n })
+  })
+  it('refuses a text no member spells', () => {
+    expect(WireEnumInt64.safeParse({ rank: '3' }).success).toBe(false)
+  })
+})
+
+describe('wire-const-union: a union of consts reads each text as its first member (#409)', () => {
+  it('fills a missing parameter with the default member', () => {
+    expect(WireConstUnion.parse({})).toStrictEqual({ level: 1, flag: true })
+  })
+  it('reads each text as the first member that takes it', () => {
+    expect(WireConstUnion.parse({ level: '1', flag: 'true', mode: '1' })).toStrictEqual({
+      level: '1',
+      flag: 'true',
+      mode: 1,
+    })
+    expect(WireConstUnion.parse({ level: '2', flag: 'yes' })).toStrictEqual({
+      level: 2,
+      flag: true,
+    })
+  })
+  it('refuses a text no member reads', () => {
+    expect(WireConstUnion.safeParse({ level: '3' }).success).toBe(false)
+  })
+})
+
+describe('wire-default-reader: a default beside a $ref, an allOf or an array (#415)', () => {
+  it('fills a missing parameter with the default', () => {
+    expect(WireDefaultReader.parse({})).toStrictEqual({
+      count: 1,
+      limit: 10,
+      page: 1,
+      ids: [1, 2],
+    })
+  })
+  it('reads the text where the reader reads text, and the value where it takes it', () => {
+    expect(WireDefaultReader.parse({ count: 2, limit: 20, page: '2', ids: ['3'] })).toStrictEqual({
+      count: 2,
+      limit: 20,
+      page: 2,
+      ids: [3],
+    })
+  })
+})
+
+describe('wire-const-union-ref-enum: a $ref or one-value enum member reads as its const (#421)', () => {
+  it('fills a missing parameter with the default member', () => {
+    expect(WireConstUnionRefEnum.parse({})).toStrictEqual({
+      level: 1,
+      rank: 1,
+      mode: 1,
+      flag: true,
+    })
+  })
+  it('reads each text as the first member that takes it', () => {
+    expect(
+      WireConstUnionRefEnum.parse({ level: '1', rank: '1', mode: '1', flag: 'true' }),
+    ).toStrictEqual({ level: '1', rank: '1', mode: '1', flag: 'true' })
+    expect(WireConstUnionRefEnum.parse({ rank: '2', flag: 'yes' })).toStrictEqual({
+      level: 1,
+      rank: 2,
+      mode: 1,
+      flag: true,
+    })
+  })
+  it('refuses a text no member reads', () => {
+    expect(WireConstUnionRefEnum.safeParse({ level: '2' }).success).toBe(false)
+  })
+})
+
+describe('allof-member-default: a default in an allOf member of its own (#412)', () => {
+  it('fills a missing property with the default read against the node', () => {
+    expect(AllOfMemberDefault.parse({})).toStrictEqual({ retries: 3, label: 'none' })
+  })
+  it('leaves a property whose default the node refuses optional', () => {
+    expect(AllOfMemberDefault.parse({ mode: 'strict' })).toStrictEqual({
+      retries: 3,
+      mode: 'strict',
+      label: 'none',
+    })
+    expect(AllOfMemberDefault.safeParse({ mode: 'fast' }).success).toBe(false)
+  })
+})
+
+describe('wire-const-union-mixed: a union of consts and other members reads in member order (#423)', () => {
+  it('fills a missing parameter with the default member', () => {
+    expect(WireConstUnionMixed.parse({})).toStrictEqual({ level: 1, rank: 1, count: 1 })
+  })
+  it('reads each text as the first member that takes it', () => {
+    expect(
+      WireConstUnionMixed.parse({ level: '1', rank: '1', count: '1', flag: '1' }),
+    ).toStrictEqual({ level: '1', rank: '1', count: '1', flag: true })
+    expect(
+      WireConstUnionMixed.parse({ level: 'yes', rank: '2', count: '2', flag: 'no' }),
+    ).toStrictEqual({ level: true, rank: 2, count: 2, flag: false })
+    expect(WireConstUnionMixed.parse({ count: 'none' }).count).toBe('none')
+  })
+  it('refuses a text no member reads', () => {
+    expect(WireConstUnionMixed.safeParse({ level: '2' }).success).toBe(false)
+    expect(WireConstUnionMixed.safeParse({ flag: '2' }).success).toBe(false)
+  })
+})
+
+describe('pattern-engines: a pattern written for another engine (#213)', () => {
+  it.each([
+    ['action', 'PAY', true],
+    ['action', 'refund', false],
+    ['text', 'a\nb', true],
+    ['text', 'a--b', false],
+    ['lines', 'x\nEND', true],
+    ['lines', 'ending', false],
+    ['mime', 'text/text', true],
+    ['mime', 'text/html', false],
+    ['name', 'Zoé', true],
+    ['name', 'a1', false],
+    ['script', 'é', true],
+    ['script', 'я', false],
+    ['printable', 'a ~', true],
+    ['printable', 'a\tb', false],
+    ['token', 'a_1-', true],
+    ['token', 'a b', false],
+    ['symbols', '+-', true],
+    ['symbols', '+a', false],
+  ])('%s: %j is accepted: %s', (key, value, accepted) => {
+    expect(PatternEngines.safeParse({ [key]: value }).success).toBe(accepted)
   })
 })

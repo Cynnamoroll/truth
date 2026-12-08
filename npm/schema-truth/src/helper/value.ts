@@ -1,14 +1,17 @@
+import { jsonLiteral } from '../utils/index.js'
+
 /**
  * A JSON value as the TypeScript literal that reproduces it.
  *
- * `JSON.stringify` already answers for strings, arrays and objects; booleans and numbers
+ * `jsonLiteral` (`JSON.stringify`, with a `__proto__` key kept as an own property) answers
+ * for strings, arrays and objects; booleans and numbers
  * go through template interpolation so `-0`, `1e21` and friends keep the spelling the
  * source had rather than picking up quotes.
  */
 export function jsLiteral(value: unknown) {
   if (typeof value === 'boolean') return `${value}`
   if (typeof value === 'number') return `${value}`
-  return JSON.stringify(value)
+  return jsonLiteral(value)
 }
 
 /**
@@ -20,7 +23,7 @@ export function jsLiteral(value: unknown) {
 export function deepEqualExpression(value: unknown, subject: string): string {
   if (Array.isArray(value)) {
     return [
-      `Array.isArray(${subject})`,
+      `globalThis.Array.isArray(${subject})`,
       `${subject}.length===${value.length}`,
       ...value.map((item, i) => deepEqualExpression(item, `${subject}[${i}]`)),
     ].join('&&')
@@ -30,13 +33,13 @@ export function deepEqualExpression(value: unknown, subject: string): string {
     return [
       `typeof ${subject}==='object'`,
       `${subject}!==null`,
-      `!Array.isArray(${subject})`,
-      `Object.keys(${subject}).length===${entries.length}`,
+      `!globalThis.Array.isArray(${subject})`,
+      `globalThis.Object.keys(${subject}).length===${entries.length}`,
       ...entries.flatMap(([key, member]) => {
         const k = JSON.stringify(key)
         return [
-          `Object.hasOwn(${subject},${k})`,
-          deepEqualExpression(member, `Reflect.get(${subject},${k})`),
+          `globalThis.Object.hasOwn(${subject},${k})`,
+          deepEqualExpression(member, `globalThis.Reflect.get(${subject},${k})`),
         ]
       }),
     ].join('&&')

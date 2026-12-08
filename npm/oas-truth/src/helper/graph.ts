@@ -64,6 +64,11 @@ export function analyzeSchemas(schemas: { readonly [k: string]: Schema }) {
 
 type HelperStyle = CyclicTypeStyle & { readonly defaultSide?: 'input' | 'output' }
 
+/** Whether an `integer` of this format is read into a bigint by Zod, Valibot and Effect. */
+function isBigintFormat(format: string | undefined) {
+  return format === 'int64' || format === 'uint64' || format === 'bigint'
+}
+
 function makeTypeString(
   schema: Schema,
   self: { readonly name: string; readonly typeName: string },
@@ -73,26 +78,34 @@ function makeTypeString(
 ): string {
   const recurse = (s: Schema) => makeTypeString(s, self, infer, readonly, style)
   const ro = readonly ? 'readonly ' : ''
-  if (schema.$ref) {
-    const name = schemaRefToName(schema.$ref)
-    return name === self.name ? self.typeName : infer(name)
-  }
-  const union = schema.oneOf ?? schema.anyOf
-  if (union && union.length > 0) return `(${union.map(recurse).join('|')})`
-  if (schema.allOf && schema.allOf.length > 0) return `(${schema.allOf.map(recurse).join('&')})`
-  if (schema.enum && schema.enum.length > 0) {
-    return schema.enum.map((v) => JSON.stringify(v)).join('|')
-  }
-  if (schema.const !== undefined) return JSON.stringify(schema.const)
   const types = schema.type === undefined ? ['object'] : [schema.type].flat()
   const nullable = schema.nullable === true || types.includes('null')
+  const withNull = (base: string) =>
+    nullable ? (base && base !== 'null' ? `(${base}|null)` : 'null') : base || 'unknown'
+  if (schema.$ref) {
+    const name = schemaRefToName(schema.$ref)
+    return withNull(name === self.name ? self.typeName : infer(name))
+  }
+  const union = schema.oneOf ?? schema.anyOf
+  if (union && union.length > 0) return withNull(`(${union.map(recurse).join('|')})`)
+  if (schema.allOf && schema.allOf.length > 0) {
+    return withNull(`(${schema.allOf.map(recurse).join('&')})`)
+  }
+  if (schema.enum && schema.enum.length > 0) {
+    const values = schema.enum.map((v) => JSON.stringify(v)).join('|')
+    return schema.enum.includes(null) ? values : withNull(values)
+  }
+  if (schema.const !== undefined) return withNull(JSON.stringify(schema.const))
   const arrayRo = readonly || style.readonlyArrays === true ? 'readonly ' : ''
   const optionalUndef = style.optionalUndefined === true ? '|undefined' : ''
   const base = types
     .filter((type) => type !== 'null')
     .map((type) => {
       if (type === 'string') return 'string'
-      if (type === 'number' || type === 'integer') return 'number'
+      // A 64-bit integer is decoded to a bigint, as schema-truth's own recursive type
+      // spells it; a `number` with the same format stays a number (#219).
+      if (type === 'integer') return isBigintFormat(schema.format) ? 'bigint' : 'number'
+      if (type === 'number') return 'number'
       if (type === 'boolean') return 'boolean'
       if (type === 'array') {
         const items = schema.items
@@ -110,8 +123,12 @@ function makeTypeString(
             : schema.required?.includes(key) === true
           return `${ro}${JSON.stringify(key)}${required ? '' : '?'}:${recurse(prop)}${required ? '' : optionalUndef}`
         })
+        // A record infers its value type. Beside named properties the validators infer
+        // an unknown index and check the additional values with a runtime predicate.
         const extra = isRecord(schema.additionalProperties)
-          ? [`${ro}[key:string]:${recurse(schema.additionalProperties)}`]
+          ? [
+              `${ro}[key:string]:${schema.properties === undefined ? recurse(schema.additionalProperties) : 'unknown'}`,
+            ]
           : props.length === 0
             ? [`${ro}[key:string]:unknown`]
             : []
@@ -120,8 +137,7 @@ function makeTypeString(
       return 'unknown'
     })
     .join('|')
-  if (!nullable) return base || 'unknown'
-  return base ? `(${base}|null)` : 'null'
+  return withNull(base)
 }
 
 /**
