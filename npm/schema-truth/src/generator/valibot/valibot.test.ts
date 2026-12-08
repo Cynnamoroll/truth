@@ -306,7 +306,7 @@ describe('valibot', () => {
       [{ not: { type: 'string' } }, "v.custom<unknown>((input) => typeof input !== 'string')"],
       [
         { not: { type: 'integer' } },
-        "v.custom<unknown>((input) => typeof input !== 'number' || !Number.isInteger(input))",
+        "v.custom<unknown>((input) => typeof input !== 'number' || !globalThis.Number.isInteger(input))",
       ],
       [{ not: { type: 'boolean' } }, "v.custom<unknown>((input) => typeof input !== 'boolean')"],
       [
@@ -324,7 +324,7 @@ describe('valibot', () => {
       ],
       [
         { type: 'integer', format: 'int64', not: { enum: [0] } },
-        'v.pipe(v.union([v.bigint(),v.pipe(v.number(),v.integer()),v.pipe(v.string(),v.regex(/^-?\\d+$/))]),v.transform((input)=>BigInt(input)),v.minValue(-9223372036854775808n),v.maxValue(9223372036854775807n),v.check((input) => ![0n].some((item) => item === input)))',
+        'v.pipe(v.union([v.bigint(),v.pipe(v.number(),v.integer()),v.pipe(v.string(),v.regex(/^-?\\d+$/))]),v.transform((input)=>globalThis.BigInt(input)),v.minValue(-9223372036854775808n),v.maxValue(9223372036854775807n),v.check((input) => ![0n].some((item) => item === input)))',
       ],
     ])('valibot(%o) → %s', (input, expected) => {
       expect(valibot(input)).toBe(expected)
@@ -337,10 +337,10 @@ describe('valibot', () => {
       [{ const: 'fixed', nullable: true }, 'v.nullable(v.literal("fixed"))'],
       [{ type: ['null'], const: 'fixed' }, 'v.nullable(v.literal("fixed"))'],
       [{ const: null }, 'v.null()'],
-      [{ const: [] }, 'v.custom<[]>((input) => Array.isArray(input)&&input.length===0)'],
+      [{ const: [] }, 'v.custom<[]>((input) => globalThis.Array.isArray(input)&&input.length===0)'],
       [
         { const: {} },
-        "v.custom<{}>((input) => typeof input==='object'&&input!==null&&!Array.isArray(input)&&Object.keys(input).length===0)",
+        "v.custom<{}>((input) => typeof input==='object'&&input!==null&&!globalThis.Array.isArray(input)&&globalThis.Object.keys(input).length===0)",
       ],
     ])('valibot(%o) → %s', (input, expected) => {
       expect(valibot(input)).toBe(expected)
@@ -527,19 +527,19 @@ describe('valibot', () => {
         [{ type: ['integer', 'null'], format: 'bigint' }, 'v.nullable(v.bigint())'],
         [
           { type: 'integer', format: 'bigint', minimum: 100 },
-          'v.pipe(v.bigint(),v.minValue(BigInt(100)))',
+          'v.pipe(v.bigint(),v.minValue(globalThis.BigInt(100)))',
         ],
         [
           { type: 'integer', format: 'bigint', minimum: 0 },
-          'v.pipe(v.bigint(),v.minValue(BigInt(0)))',
+          'v.pipe(v.bigint(),v.minValue(globalThis.BigInt(0)))',
         ],
         [
           { type: 'integer', format: 'bigint', maximum: 100 },
-          'v.pipe(v.bigint(),v.maxValue(BigInt(100)))',
+          'v.pipe(v.bigint(),v.maxValue(globalThis.BigInt(100)))',
         ],
         [
           { type: 'integer', format: 'bigint', maximum: 0 },
-          'v.pipe(v.bigint(),v.maxValue(BigInt(0)))',
+          'v.pipe(v.bigint(),v.maxValue(globalThis.BigInt(0)))',
         ],
       ])('valibot(%o) → %s', (input, expected) => {
         expect(valibot(input)).toBe(expected)
@@ -1117,13 +1117,13 @@ describe('valibot', () => {
   describe('paramIn coercion', () => {
     it('query: integer → string transform', () => {
       expect(valibot({ type: 'integer' }, 'Schema', false, { paramIn: 'query' })).toBe(
-        "v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:'integer'}),v.transform((input)=>Number(input)),v.number(),v.safeInteger())",
+        "v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:'integer'}),v.transform((input)=>globalThis.Number(input)),v.number(),v.safeInteger())",
       )
     })
 
     it('query: number → string transform', () => {
       expect(valibot({ type: 'number' }, 'Schema', false, { paramIn: 'query' })).toBe(
-        "v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$/),v.metadata({type:'number'}),v.transform((input)=>Number(input)),v.number(),v.finite())",
+        "v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$/),v.metadata({type:'number'}),v.transform((input)=>globalThis.Number(input)),v.number(),v.finite())",
       )
     })
 
@@ -1147,13 +1147,13 @@ describe('valibot', () => {
       expect(
         valibot({ type: 'integer', default: 1, minimum: 1 }, 'Schema', false, { paramIn: 'query' }),
       ).toBe(
-        'v.pipe(v.optional(v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:\'integer\',minimum:1}),v.transform((input)=>Number(input)),v.number(),v.safeInteger(),v.minValue(1)),"1"),v.metadata({default:1}))',
+        'v.pipe(v.optional(v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:\'integer\',minimum:1}),v.transform((input)=>globalThis.Number(input)),v.number(),v.safeInteger(),v.minValue(1)),"1"),v.metadata({default:1}))',
       )
     })
 
     it('query: number with default → default emitted as string-wire literal', () => {
       expect(valibot({ type: 'number', default: 2.5 }, 'Schema', false, { paramIn: 'query' })).toBe(
-        'v.pipe(v.optional(v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$/),v.metadata({type:\'number\'}),v.transform((input)=>Number(input)),v.number(),v.finite()),"2.5"),v.metadata({default:2.5}))',
+        'v.pipe(v.optional(v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$/),v.metadata({type:\'number\'}),v.transform((input)=>globalThis.Number(input)),v.number(),v.finite()),"2.5"),v.metadata({default:2.5}))',
       )
     })
 
@@ -1221,10 +1221,10 @@ describe('valibot not: $ref / type arrays / combinators / message', () => {
       "v.custom<unknown>((input) => (typeof input !== 'string') && (typeof input !== 'number'))",
     ],
     [{ not: { type: 'number' } }, "v.custom<unknown>((input) => typeof input !== 'number')"],
-    [{ not: { type: 'array' } }, 'v.custom<unknown>((input) => !Array.isArray(input))'],
+    [{ not: { type: 'array' } }, 'v.custom<unknown>((input) => !globalThis.Array.isArray(input))'],
     [
       { not: { type: 'object' } },
-      "v.custom<unknown>((input) => typeof input !== 'object' || input === null || Array.isArray(input))",
+      "v.custom<unknown>((input) => typeof input !== 'object' || input === null || globalThis.Array.isArray(input))",
     ],
     [{ not: { type: 'null' } }, 'v.custom<unknown>((input) => input !== null)'],
     [
@@ -1298,7 +1298,7 @@ describe('valibot contains / minContains / maxContains', () => {
       [
         { type: 'integer', format: 'bigint' },
         { paramIn: 'query' },
-        'v.pipe(v.string(),v.metadata({type:"integer",format:"bigint"}),v.pipe(v.string(),v.regex(/^-?\\d+$/),v.transform((input)=>BigInt(input)),v.bigint()))',
+        'v.pipe(v.string(),v.metadata({type:"integer",format:"bigint"}),v.pipe(v.string(),v.regex(/^-?\\d+$/),v.transform((input)=>globalThis.BigInt(input)),v.bigint()))',
       ],
       [{ type: 'string', format: 'binary' }, undefined, 'v.file()'],
       [
@@ -1321,12 +1321,12 @@ describe('valibot contains / minContains / maxContains', () => {
       [
         { type: 'array', items: { type: 'integer' } },
         { paramIn: 'query' },
-        'v.pipe(v.unknown(),v.metadata({type:"array",items:{type:"integer"}}),v.transform((input)=>(input===undefined||Array.isArray(input)?input:[input])),v.array(v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:\'integer\'}),v.transform((input)=>Number(input)),v.number(),v.safeInteger())))',
+        'v.pipe(v.unknown(),v.metadata({type:"array",items:{type:"integer"}}),v.transform((input)=>(input===undefined||globalThis.Array.isArray(input)?input:[input])),v.array(v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:\'integer\'}),v.transform((input)=>globalThis.Number(input)),v.number(),v.safeInteger())))',
       ],
       [
         { type: 'integer', enum: [1, 2] },
         { paramIn: 'query' },
-        "v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:'integer',enum:[1,2]}),v.transform((input)=>Number(input)),v.union([v.literal(1),v.literal(2)]))",
+        "v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:'integer',enum:[1,2]}),v.transform((input)=>globalThis.Number(input)),v.union([v.literal(1),v.literal(2)]))",
       ],
       [
         { type: 'boolean', const: true },
@@ -1336,44 +1336,44 @@ describe('valibot contains / minContains / maxContains', () => {
       [
         { type: 'integer', nullable: true },
         { paramIn: 'query' },
-        'v.pipe(v.unknown(),v.metadata({type:["integer","null"]}),v.transform((input)=>(input===\'null\'?null:input)),v.nullable(v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:\'integer\'}),v.transform((input)=>Number(input)),v.number(),v.safeInteger())))',
+        'v.pipe(v.unknown(),v.metadata({type:["integer","null"]}),v.transform((input)=>(input===\'null\'?null:input)),v.nullable(v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:\'integer\'}),v.transform((input)=>globalThis.Number(input)),v.number(),v.safeInteger())))',
       ],
       [
         { oneOf: [{ type: 'integer' }, { type: 'null' }] },
         { paramIn: 'query' },
-        'v.pipe(v.unknown(),v.metadata({oneOf:[{type:"integer"},{type:"null"}]}),v.transform((input)=>(input===\'null\'?null:input)),v.nullable(v.union([v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:\'integer\'}),v.transform((input)=>Number(input)),v.number(),v.safeInteger()),v.pipe(v.unknown(),v.metadata({type:"null"}),v.transform((input)=>(input===\'null\'?null:input)),v.null())])))',
+        'v.pipe(v.unknown(),v.metadata({oneOf:[{type:"integer"},{type:"null"}]}),v.transform((input)=>(input===\'null\'?null:input)),v.nullable(v.union([v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:\'integer\'}),v.transform((input)=>globalThis.Number(input)),v.number(),v.safeInteger()),v.pipe(v.unknown(),v.metadata({type:"null"}),v.transform((input)=>(input===\'null\'?null:input)),v.null())])))',
       ],
       [
         { minimum: 1 },
         { paramIn: 'query' },
-        "v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$/),v.metadata({type:'number',minimum:1}),v.transform((input)=>Number(input)),v.number(),v.finite(),v.minValue(1))",
+        "v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$/),v.metadata({type:'number',minimum:1}),v.transform((input)=>globalThis.Number(input)),v.number(),v.finite(),v.minValue(1))",
       ],
       [{ maxLength: 3 }, { paramIn: 'query' }, 'v.pipe(v.string(),v.maxCodePoints(3))'],
       [
         { type: 'integer', not: { const: 0 } },
         { paramIn: 'query' },
-        "v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:'integer'}),v.transform((input)=>Number(input)),v.number(),v.safeInteger(),v.check((input) => input !== 0))",
+        "v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:'integer'}),v.transform((input)=>globalThis.Number(input)),v.number(),v.safeInteger(),v.check((input) => input !== 0))",
       ],
       [
         { type: ['integer', 'string'] },
         { paramIn: 'query' },
-        'v.pipe(v.unknown(),v.metadata({type:["integer","string"]}),v.union([v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:\'integer\'}),v.transform((input)=>Number(input)),v.number(),v.safeInteger()),v.string()]))',
+        'v.pipe(v.unknown(),v.metadata({type:["integer","string"]}),v.union([v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:\'integer\'}),v.transform((input)=>globalThis.Number(input)),v.number(),v.safeInteger()),v.string()]))',
       ],
       [{ type: ['string', 'number'] }, undefined, 'v.union([v.string(),v.number()])'],
       [
         { type: 'integer', format: 'int64' },
         { paramIn: 'query' },
-        'v.pipe(v.string(),v.metadata({type:"integer",format:"int64"}),v.pipe(v.string(),v.regex(/^-?\\d+$/),v.transform((input)=>BigInt(input)),v.minValue(-9223372036854775808n),v.maxValue(9223372036854775807n)))',
+        'v.pipe(v.string(),v.metadata({type:"integer",format:"int64"}),v.pipe(v.string(),v.regex(/^-?\\d+$/),v.transform((input)=>globalThis.BigInt(input)),v.minValue(-9223372036854775808n),v.maxValue(9223372036854775807n)))',
       ],
       [
         { type: 'integer', format: 'uint64' },
         undefined,
-        'v.pipe(v.union([v.bigint(),v.pipe(v.number(),v.integer()),v.pipe(v.string(),v.regex(/^-?\\d+$/))]),v.transform((input)=>BigInt(input)),v.minValue(0n),v.maxValue(18446744073709551615n))',
+        'v.pipe(v.union([v.bigint(),v.pipe(v.number(),v.integer()),v.pipe(v.string(),v.regex(/^-?\\d+$/))]),v.transform((input)=>globalThis.BigInt(input)),v.minValue(0n),v.maxValue(18446744073709551615n))',
       ],
       [
         { type: 'integer', format: 'int64', enum: [1, 2] },
         undefined,
-        'v.pipe(v.union([v.bigint(),v.pipe(v.number(),v.integer()),v.pipe(v.string(),v.regex(/^-?\\d+$/))]),v.transform((input)=>BigInt(input)),v.union([v.literal(1n),v.literal(2n)]))',
+        'v.pipe(v.union([v.bigint(),v.pipe(v.number(),v.integer()),v.pipe(v.string(),v.regex(/^-?\\d+$/))]),v.transform((input)=>globalThis.BigInt(input)),v.union([v.literal(1n),v.literal(2n)]))',
       ],
       [{ type: 'string', format: 'nanoid' }, undefined, 'v.pipe(v.string(),v.nanoid())'],
       [{ type: 'string', format: 'cuid2' }, undefined, 'v.pipe(v.string(),v.cuid2())'],
@@ -1436,12 +1436,12 @@ describe('valibot contains / minContains / maxContains', () => {
         // A `constructor` key in an object literal is checked against Object's own member.
         { type: 'object', properties: Object.fromEntries([['constructor', { type: 'integer' }]]) },
         { paramIn: 'query' },
-        'v.pipe(v.unknown(),v.metadata({type:"object",properties:{constructor:{type:"integer"}}}),v.transform((input)=>(typeof input==="object"&&input!==null&&!Array.isArray(input)?Object.assign(Object.create(null),input):input)),v.partial(v.object({constructor:v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:\'integer\'}),v.transform((input)=>Number(input)),v.number(),v.safeInteger())})))',
+        'v.pipe(v.unknown(),v.metadata({type:"object",properties:{constructor:{type:"integer"}}}),v.transform((input)=>(typeof input==="object"&&input!==null&&!globalThis.Array.isArray(input)?globalThis.Object.assign(globalThis.Object.create(null),input):input)),v.partial(v.object({constructor:v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:\'integer\'}),v.transform((input)=>globalThis.Number(input)),v.number(),v.safeInteger())})))',
       ],
       [
         { type: 'object', properties: { int_def: { type: 'integer', default: 20 } } },
         { paramIn: 'query' },
-        'v.object({int_def:v.pipe(v.optional(v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:\'integer\'}),v.transform((input)=>Number(input)),v.number(),v.safeInteger()),"20"),v.metadata({default:20}))})',
+        'v.object({int_def:v.pipe(v.optional(v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:\'integer\'}),v.transform((input)=>globalThis.Number(input)),v.number(),v.safeInteger()),"20"),v.metadata({default:20}))})',
       ],
       [
         {
@@ -1454,7 +1454,7 @@ describe('valibot contains / minContains / maxContains', () => {
       [
         { type: 'number' },
         { paramIn: 'query' },
-        "v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$/),v.metadata({type:'number'}),v.transform((input)=>Number(input)),v.number(),v.finite())",
+        "v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$/),v.metadata({type:'number'}),v.transform((input)=>globalThis.Number(input)),v.number(),v.finite())",
       ],
       [
         { type: 'number', format: 'float32' },
@@ -1464,7 +1464,7 @@ describe('valibot contains / minContains / maxContains', () => {
       [
         { type: 'integer' },
         { paramIn: 'query' },
-        "v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:'integer'}),v.transform((input)=>Number(input)),v.number(),v.safeInteger())",
+        "v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:'integer'}),v.transform((input)=>globalThis.Number(input)),v.number(),v.safeInteger())",
       ],
       [
         { type: 'integer', format: 'int32' },
@@ -1474,7 +1474,7 @@ describe('valibot contains / minContains / maxContains', () => {
       [
         { type: 'integer', format: 'uint32' },
         { paramIn: 'query' },
-        'v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:\'integer\',format:"uint32",minimum:0,maximum:4294967295}),v.transform((input)=>Number(input)),v.number(),v.safeInteger(),v.minValue(0),v.maxValue(4294967295))',
+        'v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:\'integer\',format:"uint32",minimum:0,maximum:4294967295}),v.transform((input)=>globalThis.Number(input)),v.number(),v.safeInteger(),v.minValue(0),v.maxValue(4294967295))',
       ],
       [
         { type: 'string', format: 'date' },
@@ -1504,17 +1504,17 @@ describe('valibot contains / minContains / maxContains', () => {
       [
         { type: 'array', items: { type: 'integer' } },
         { paramIn: 'query', explode: false },
-        'v.pipe(v.unknown(),v.metadata({type:"array",items:{type:"integer"}}),v.transform((input)=>{if(typeof input!==\'string\')return input;const text=input;return (text===\'\'?[]:text.split(","))}),v.unknown(),v.transform((input)=>(input===undefined||Array.isArray(input)?input:[input])),v.array(v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:\'integer\'}),v.transform((input)=>Number(input)),v.number(),v.safeInteger())))',
+        'v.pipe(v.unknown(),v.metadata({type:"array",items:{type:"integer"}}),v.transform((input)=>{if(typeof input!==\'string\')return input;const text=input;return (text===\'\'?[]:text.split(","))}),v.unknown(),v.transform((input)=>(input===undefined||globalThis.Array.isArray(input)?input:[input])),v.array(v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:\'integer\'}),v.transform((input)=>globalThis.Number(input)),v.number(),v.safeInteger())))',
       ],
       [
         { type: 'object', properties: { age: { type: 'integer' } } },
         { paramIn: 'query', style: 'deepObject' },
-        'v.pipe(v.unknown(),v.metadata({type:"object",properties:{age:{type:"integer"}}}),v.transform((input)=>{if(typeof input!==\'object\'||input===null||Array.isArray(input))return input;const out=Object.entries(input).reduce<{[k:string]:unknown}>((acc,[key,value])=>{const name=/^[^[\\]]+\\[([^\\]]+)\\]$/u.exec(key)?.[1];return name===undefined?acc:{...acc,[name]:value}},{});return Object.keys(out).length>0?out:input}),v.partial(v.object({age:v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:\'integer\'}),v.transform((input)=>Number(input)),v.number(),v.safeInteger())})))',
+        'v.pipe(v.unknown(),v.metadata({type:"object",properties:{age:{type:"integer"}}}),v.transform((input)=>{if(typeof input!==\'object\'||input===null||globalThis.Array.isArray(input))return input;const out=globalThis.Object.entries(input).reduce<{[k:string]:unknown}>((acc,[key,value])=>{const name=/^[^[\\]]+\\[([^\\]]+)\\]$/u.exec(key)?.[1];return name===undefined?acc:{...acc,[name]:value}},{});return globalThis.Object.keys(out).length>0?out:input}),v.partial(v.object({age:v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:\'integer\'}),v.transform((input)=>globalThis.Number(input)),v.number(),v.safeInteger())})))',
       ],
       [
         { type: 'object', properties: { id: { type: 'integer' } } },
         { paramIn: 'query', contentType: 'application/json' },
-        'v.pipe(v.unknown(),v.metadata({type:"object",properties:{id:{type:"integer"}}}),v.transform((input)=>{if(typeof input!==\'string\')return input;try{return JSON.parse(input)}catch{return input}}),v.partial(v.object({id:v.pipe(v.number(),v.integer())})))',
+        'v.pipe(v.unknown(),v.metadata({type:"object",properties:{id:{type:"integer"}}}),v.transform((input)=>{if(typeof input!==\'string\')return input;try{return globalThis.JSON.parse(input)}catch{return input}}),v.partial(v.object({id:v.pipe(v.number(),v.integer())})))',
       ],
       [
         { type: 'string' },
@@ -1550,8 +1550,17 @@ describe('valibot contains / minContains / maxContains', () => {
           type: 'object',
           properties: { ref_def: { $ref: '#/components/schemas/Count', default: 3 } },
         },
-        { paramIn: 'query' },
+        { paramIn: 'query', definitions: { Count: { type: 'integer' } } },
         'v.object({ref_def:v.pipe(v.optional(CountSchema,"3"),v.metadata({default:3}))})',
+      ],
+      // A definition the options don't hold is not known to read text (#415).
+      [
+        {
+          type: 'object',
+          properties: { ref_def: { $ref: '#/components/schemas/Count', default: 3 } },
+        },
+        { paramIn: 'query' },
+        'v.object({ref_def:v.optional(CountSchema,3)})',
       ],
       [{ $ref: '#/components/schemas/Count', default: 3 }, undefined, 'v.optional(CountSchema,3)'],
       [
@@ -1575,12 +1584,12 @@ describe('allOf keyword members', () => {
     [
       { allOf: [{ minimum: 5 }] },
       undefined,
-      "v.pipe(v.any(),v.check((input) => (typeof input !== 'number' || input >= 5)))",
+      "v.pipe(v.any(),v.check((input) => (typeof input !== 'number' && typeof input !== 'bigint' || input >= 5)))",
     ],
     [
       { allOf: [{ type: 'integer' }, { minimum: 5 }] },
       { paramIn: 'query' },
-      'v.pipe(v.string(),v.metadata({allOf:[{type:"integer"},{minimum:5}]}),v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:\'integer\',minimum:5}),v.transform((input)=>Number(input)),v.number(),v.safeInteger(),v.minValue(5)))',
+      'v.pipe(v.string(),v.metadata({allOf:[{type:"integer"},{minimum:5}]}),v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:\'integer\',minimum:5}),v.transform((input)=>globalThis.Number(input)),v.number(),v.safeInteger(),v.minValue(5)))',
     ],
   ])('valibot(%o, %o) → %s', (schema, options, expected) => {
     expect(valibot(schema, 'Schema', false, options)).toBe(expected)
@@ -1599,7 +1608,539 @@ describe('a null member and a null enum value are emitted once (#16, #20)', () =
 describe('valibot const of an int64 beyond 1e21', () => {
   it('spells the literal in digits', () => {
     expect(valibot({ type: 'integer', format: 'int64', const: 1e21 })).toBe(
-      String.raw`v.pipe(v.union([v.bigint(),v.pipe(v.number(),v.integer()),v.pipe(v.string(),v.regex(/^-?\d+$/))]),v.transform((input)=>BigInt(input)),v.literal(1000000000000000000000n))`,
+      String.raw`v.pipe(v.union([v.bigint(),v.pipe(v.number(),v.integer()),v.pipe(v.string(),v.regex(/^-?\d+$/))]),v.transform((input)=>globalThis.BigInt(input)),v.literal(1000000000000000000000n))`,
     )
+  })
+})
+
+describe('array default under a draft-04 items list (#253)', () => {
+  it('reads the default by the first schema, as the array is emitted', () => {
+    expect(
+      valibot({ type: 'array', items: [{ type: 'integer' }], default: ['4'] }, 'Schema', false),
+    ).toBe('v.optional(v.array(v.pipe(v.number(),v.integer())),[4])')
+  })
+})
+
+describe('an array default with 64-bit integer items (#265)', () => {
+  it('writes the items as bigint literals', () => {
+    expect(
+      valibot({ type: 'array', items: { type: 'integer', format: 'int64' }, default: ['4', 5] }),
+    ).toMatch(/,\[4n,5n\]\)$/u)
+  })
+})
+
+describe('#217: an enum of strings and numbers on the wire', () => {
+  it('reads each text as its member, the default given as text', () => {
+    expect(
+      valibot({ type: 'string', enum: ['none', 1, 2, 'latest'], default: 1 }, 'Schema', false, {
+        paramIn: 'query',
+      }),
+    ).toBe(
+      'v.pipe(v.optional(v.pipe(v.string(),v.metadata({type:"string",enum:["none",1,2,"latest"]}),v.pipe(v.string(),v.transform((input)=>input==="1"?1:input==="2"?2:input),v.union([v.literal(\'none\'),v.literal(1),v.literal(2),v.literal(\'latest\')]))),"1"),v.metadata({default:1}))',
+    )
+  })
+})
+
+describe('#407: a 64-bit enum of strings and numbers on the wire', () => {
+  it.each<[JSONSchema, string]>([
+    // Each number text reads as the bigint its literal holds, the text default included.
+    [
+      { type: ['string', 'integer'], format: 'int64', enum: ['none', -1, 2], default: 2 },
+      'v.optional(v.pipe(v.string(),v.metadata({type:["string","integer"],format:"int64",enum:["none",-1,2]}),v.pipe(v.string(),v.transform((input)=>input==="-1"?-1n:input==="2"?2n:input),v.union([v.literal(\'none\'),v.literal(-1n),v.literal(2n)]))),"2")',
+    ],
+    [
+      { type: ['string', 'integer', 'boolean'], format: 'uint64', enum: ['all', 0, true] },
+      'v.pipe(v.string(),v.metadata({type:["string","integer","boolean"],format:"uint64",enum:["all",0,true]}),v.pipe(v.string(),v.transform((input)=>input==="0"?0n:input==="true"?true:input),v.union([v.literal(\'all\'),v.literal(0n),v.literal(true)])))',
+    ],
+  ])('valibot(%o) -> %s', (schema, expected) => {
+    expect(valibot(schema, 'Schema', false, { paramIn: 'query' })).toBe(expected)
+  })
+})
+
+describe('#292: a default on an enum member no wire text reads as', () => {
+  const options: EmitOptions = {
+    paramIn: 'query',
+    definitions: { Level: { type: 'string', enum: ['1', 1, 2] } },
+  }
+  it.each<[JSONSchema, string]>([
+    // The text "1" reads as the string member, so the default is the member itself, and the
+    // reader lets a value that is no text through.
+    [
+      { type: 'string', enum: ['1', 1, 2], default: 1 },
+      'v.optional(v.pipe(v.unknown(),v.metadata({type:"string",enum:["1",1,2]}),v.transform((input)=>input==="2"?2:input),v.union([v.literal(\'1\'),v.literal(1),v.literal(2)])),1)',
+    ],
+    [
+      { type: 'string', enum: ['true', true], default: true },
+      "v.optional(v.union([v.literal('true'),v.literal(true)]),true)",
+    ],
+    // Beside a `$ref`, on an `allOf` or on a union, the default reaches the same enum.
+    [{ $ref: '#/$defs/Level', default: 1 }, 'v.optional(LevelSchema,1)'],
+    [{ allOf: [{ $ref: '#/$defs/Level' }], default: 1 }, 'v.optional(LevelSchema,1)'],
+    [
+      { anyOf: [{ type: 'string', enum: ['1', 1, 2] }], default: 1 },
+      'v.optional(v.pipe(v.unknown(),v.metadata({anyOf:[{type:"string",enum:["1",1,2]}]}),v.union([v.pipe(v.unknown(),v.metadata({type:"string",enum:["1",1,2]}),v.transform((input)=>input==="2"?2:input),v.union([v.literal(\'1\'),v.literal(1),v.literal(2)]))])),1)',
+    ],
+    // The enum's reader takes the member wherever the default is, and with none.
+    [
+      { type: 'string', enum: ['1', 1, 2] },
+      'v.pipe(v.unknown(),v.metadata({type:"string",enum:["1",1,2]}),v.transform((input)=>input==="2"?2:input),v.union([v.literal(\'1\'),v.literal(1),v.literal(2)]))',
+    ],
+    // A member a text reads as keeps the default given as text.
+    [
+      { type: 'string', enum: ['1', 1, 2], default: 2 },
+      'v.pipe(v.optional(v.pipe(v.unknown(),v.metadata({type:"string",enum:["1",1,2]}),v.transform((input)=>input==="2"?2:input),v.union([v.literal(\'1\'),v.literal(1),v.literal(2)])),"2"),v.metadata({default:2}))',
+    ],
+  ])('valibot(%o) -> %s', (schema, expected) => {
+    expect(valibot(schema, 'Schema', false, options)).toBe(expected)
+  })
+})
+
+describe('#406: a default in an allOf member of its own on the wire', () => {
+  const options: EmitOptions = {
+    paramIn: 'query',
+    definitions: {
+      Level: { type: 'string', enum: ['1', 1, 2] },
+      Count: { type: 'integer', 'x-coerce': false },
+      Nullable: { anyOf: [{ type: 'integer', 'x-coerce': false }, { type: 'null' }] },
+      Anything: {},
+    },
+  }
+  const integerReader =
+    "v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:'integer'}),v.transform((input)=>globalThis.Number(input)),v.number(),v.safeInteger())"
+  it.each<[JSONSchema, string]>([
+    // `v.optional` feeds the default through the members, which read text, so it is written as
+    // its text and documented as the value, as a default beside the `allOf` is: with the input
+    // side's document and the `null` text read beside it too (#412).
+    [
+      { allOf: [{ type: 'integer' }, { default: 1 }] },
+      `v.pipe(v.optional(v.pipe(v.string(),v.metadata({allOf:[{type:"integer"}]}),${integerReader}),"1"),v.metadata({default:1}))`,
+    ],
+    [
+      { allOf: [{ type: 'boolean' }, { type: 'null' }, { default: true }] },
+      'v.pipe(v.optional(v.pipe(v.unknown(),v.metadata({anyOf:[{allOf:[{type:"boolean"},{type:"null"}]},{type:"null"}]}),v.transform((input)=>(input===\'null\'?null:input)),v.nullable(v.pipe(v.string(),v.metadata({type:"boolean"}),v.pipe(v.string(),v.regex(/^(?:true|1|yes|on|y|enabled|false|0|no|off|n|disabled)$/i),v.transform((input)=>/^(?:true|1|yes|on|y|enabled)$/i.test(input)))))),"true"),v.metadata({default:true}))',
+    ],
+    // A 64-bit integer has no JSON value to document.
+    [
+      { allOf: [{ type: 'integer', format: 'int64' }, { default: 1 }] },
+      'v.optional(v.pipe(v.string(),v.metadata({allOf:[{type:"integer",format:"int64"}]}),v.pipe(v.string(),v.metadata({type:"integer",format:"int64"}),v.pipe(v.string(),v.regex(/^-?\\d+$/),v.transform((input)=>globalThis.BigInt(input)),v.minValue(-9223372036854775808n),v.maxValue(9223372036854775807n)))),"1")',
+    ],
+    // The members read the text whatever `x-coerce` the `allOf` itself carries; a member that
+    // reads the value (`x-coerce: false`), itself or through a `$ref`, takes the value.
+    [
+      { allOf: [{ type: 'integer' }, { default: 1 }], 'x-coerce': false },
+      `v.pipe(v.optional(${integerReader},"1"),v.metadata({default:1}))`,
+    ],
+    [
+      { allOf: [{ type: 'integer', 'x-coerce': false }, { default: 1 }] },
+      'v.optional(v.pipe(v.number(),v.integer()),1)',
+    ],
+    [{ allOf: [{ $ref: '#/$defs/Count' }, { default: 1 }] }, 'v.optional(CountSchema,1)'],
+    [{ allOf: [{ $ref: '#/$defs/Nullable' }, { default: 1 }] }, 'v.optional(NullableSchema,1)'],
+    // An array's items read its elements, whatever `x-coerce` the array itself carries.
+    [
+      {
+        allOf: [{ type: 'array', items: { type: 'integer', 'x-coerce': false } }, { default: [1] }],
+      },
+      'v.optional(v.pipe(v.unknown(),v.metadata({type:"array",items:{type:"integer"}}),v.transform((input)=>(input===undefined||globalThis.Array.isArray(input)?input:[input])),v.array(v.pipe(v.number(),v.integer()))),[1])',
+    ],
+    [
+      {
+        allOf: [{ type: 'array', items: { type: 'integer' }, 'x-coerce': false }, { default: [1] }],
+      },
+      `v.pipe(v.optional(v.pipe(v.unknown(),v.metadata({allOf:[{type:"array",items:{type:"integer"}}]}),v.transform((input)=>(input===undefined||globalThis.Array.isArray(input)?input:[input])),v.array(${integerReader})),["1"]),v.metadata({default:[1]}))`,
+    ],
+    // A keyword member reads text where it is given the type its keywords imply, and takes any
+    // value where it stays a check (`x-coerce: false` on the `allOf`). With no member reading
+    // text, nothing reads it back, so the default is the value, as in Zod and Effect.
+    [
+      { allOf: [{ minimum: 1 }, { default: 1 }] },
+      'v.pipe(v.optional(v.pipe(v.string(),v.metadata({allOf:[{minimum:1}]}),v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$/),v.metadata({type:\'number\',minimum:1}),v.transform((input)=>globalThis.Number(input)),v.number(),v.finite(),v.minValue(1))),"1"),v.metadata({default:1}))',
+    ],
+    [
+      { allOf: [{ minimum: 1 }, { default: 1 }], 'x-coerce': false },
+      "v.optional(v.pipe(v.any(),v.check((input) => (typeof input !== 'number' && typeof input !== 'bigint' || input >= 1))),1)",
+    ],
+    [{ allOf: [{ $ref: '#/$defs/Anything' }, { default: 1 }] }, 'v.optional(AnythingSchema,1)'],
+    // A definition the options don't hold (oas-truth passes none) is not known to read text.
+    [{ allOf: [{ $ref: '#/$defs/Missing' }, { default: 1 }] }, 'v.optional(MissingSchema,1)'],
+    // A member no wire text reads as is given as itself (#292); one a text reads as, as its text.
+    [{ allOf: [{ $ref: '#/$defs/Level' }, { default: 1 }] }, 'v.optional(LevelSchema,1)'],
+    [
+      { allOf: [{ $ref: '#/$defs/Level' }, { default: 2 }] },
+      'v.pipe(v.optional(LevelSchema,"2"),v.metadata({default:2}))',
+    ],
+  ])('valibot(%o) -> %s', (schema, expected) => {
+    expect(valibot(schema, 'Schema', false, options)).toBe(expected)
+  })
+
+  it('keeps the value off the wire', () => {
+    expect(valibot({ allOf: [{ type: 'integer' }, { default: 1 }] })).toBe(
+      'v.optional(v.pipe(v.number(),v.integer()),1)',
+    )
+  })
+})
+
+describe('#412: a default in an allOf member of its own is wrapped as the node default', () => {
+  const integer = 'v.pipe(v.number(),v.integer())'
+  const int64Reader =
+    'v.pipe(v.union([v.bigint(),v.pipe(v.number(),v.integer()),v.pipe(v.string(),v.regex(/^-?\\d+$/))]),v.transform((input)=>globalThis.BigInt(input)),v.minValue(-9223372036854775808n),v.maxValue(9223372036854775807n))'
+  it.each<[JSONSchema, string]>([
+    // The keywords beside the `allOf` are kept, as with the default beside it.
+    [
+      { allOf: [{ type: 'integer' }, { default: 1 }], description: 'x', 'x-brand': 'B' },
+      `v.pipe(v.optional(${integer},1),v.description("x"),v.brand("B"))`,
+    ],
+    [
+      { allOf: [{ type: 'integer' }, { default: 1 }], 'x-fallback': 0 },
+      `v.fallback(v.optional(${integer},1),0)`,
+    ],
+    // The default is read against the node: text of a number is that number, and one the node
+    // can't take is dropped.
+    [{ allOf: [{ type: 'integer' }, { default: '7' }] }, `v.optional(${integer},7)`],
+    [{ allOf: [{ type: 'integer' }, { default: 'abc' }] }, integer],
+    [
+      { allOf: [{ type: 'integer' }, { type: 'null' }, { default: null }] },
+      `v.optional(v.nullable(${integer}),null)`,
+    ],
+    // A 64-bit integer's default is its bigint.
+    [
+      { allOf: [{ type: 'integer', format: 'int64' }, { default: 1 }] },
+      `v.optional(${int64Reader},1n)`,
+    ],
+    // The member's default wins over one beside the `allOf`, as in Zod.
+    [{ allOf: [{ type: 'integer' }, { default: 2 }], default: 3 }, `v.optional(${integer},2)`],
+    // A property whose member default is dropped stays optional, as one whose default beside
+    // the `allOf` is dropped does.
+    [
+      { type: 'object', properties: { a: { allOf: [{ type: 'integer' }, { default: 'abc' }] } } },
+      `v.partial(v.object({a:${integer}}))`,
+    ],
+    [
+      {
+        type: 'object',
+        properties: { a: { allOf: [{ type: 'integer' }, { type: 'null' }, { default: null }] } },
+      },
+      `v.object({a:v.optional(v.nullable(${integer}),null)})`,
+    ],
+    // So does a `null` default beside an `allOf` that a `{ type: 'null' }` member makes nullable.
+    [
+      {
+        type: 'object',
+        properties: { a: { allOf: [{ type: 'integer' }, { type: 'null' }], default: null } },
+      },
+      `v.object({a:v.optional(v.nullable(${integer}),null)})`,
+    ],
+    // With no member of a shape, the default still fills the key.
+    [{ allOf: [{ default: 1 }] }, 'v.optional(v.any(),1)'],
+    [
+      { type: 'object', properties: { a: { allOf: [{ default: 1 }] } } },
+      'v.object({a:v.optional(v.any(),1)})',
+    ],
+    // A dropped member default fills no key, so a branch that reads the key is evaluated, as
+    // with a dropped default beside the `allOf`.
+    [
+      {
+        type: 'object',
+        properties: { a: { allOf: [{ type: 'integer' }, { default: 'abc' }] } },
+        if: { properties: { a: { const: 1 } } },
+        // oxlint-disable-next-line unicorn/no-thenable -- the JSON Schema keyword, not a promise
+        then: { properties: { b: { type: 'string' } } },
+        unevaluatedProperties: false,
+      },
+      `v.pipe(v.partial(v.looseObject({a:${integer}})),v.check((input)=>(($ifPassed)=>globalThis.Object.keys(input).every((key)=>["a"].includes(key)||($ifPassed&&(["b"].includes(key)))))(v.safeParse(v.partial(v.object({a:v.literal(1)})),input).success)),v.check((input)=>!v.safeParse(v.partial(v.object({a:v.literal(1)})),input).success||v.safeParse(v.partial(v.object({b:v.string()})),input).success))`,
+    ],
+  ])('valibot(%o) -> %s', (schema, expected) => {
+    expect(valibot(schema)).toBe(expected)
+  })
+
+  const integerReader =
+    "v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:'integer'}),v.transform((input)=>globalThis.Number(input)),v.number(),v.safeInteger())"
+  it.each<[JSONSchema, string]>([
+    // On the wire the text `null` is read ahead of a nullable `allOf`, as with the default
+    // beside it.
+    [
+      { allOf: [{ type: 'integer' }, { type: 'null' }, { default: 1 }] },
+      `v.pipe(v.optional(v.pipe(v.unknown(),v.metadata({anyOf:[{allOf:[{type:"integer"},{type:"null"}]},{type:"null"}]}),v.transform((input)=>(input==='null'?null:input)),v.nullable(${integerReader})),"1"),v.metadata({default:1}))`,
+    ],
+    [
+      { allOf: [{ type: 'integer' }, { type: 'null' }], default: 1 },
+      `v.pipe(v.optional(v.pipe(v.unknown(),v.metadata({anyOf:[{allOf:[{type:"integer"},{type:"null"}]},{type:"null"}]}),v.transform((input)=>(input==='null'?null:input)),v.nullable(${integerReader})),"1"),v.metadata({default:1}))`,
+    ],
+    // A fraction is no 64-bit integer, so it is dropped.
+    [
+      { allOf: [{ type: 'integer', format: 'int64' }, { default: 1.5 }] },
+      'v.pipe(v.string(),v.metadata({allOf:[{type:"integer",format:"int64"}]}),v.pipe(v.string(),v.metadata({type:"integer",format:"int64"}),v.pipe(v.string(),v.regex(/^-?\\d+$/),v.transform((input)=>globalThis.BigInt(input)),v.minValue(-9223372036854775808n),v.maxValue(9223372036854775807n))))',
+    ],
+  ])('valibot(%o) on the wire -> %s', (schema, expected) => {
+    expect(valibot(schema, 'Schema', false, { paramIn: 'query' })).toBe(expected)
+  })
+})
+
+describe('#409: a default on a union member whose text an earlier member reads', () => {
+  const integerMember =
+    "v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:'integer',enum:[1]}),v.transform((input)=>globalThis.Number(input)),v.literal(1))"
+  const booleanMember =
+    'v.pipe(v.string(),v.metadata({const:true}),v.pipe(v.string(),v.regex(/^(?:true|1|yes|on|y|enabled|false|0|no|off|n|disabled)$/i),v.transform((input)=>/^(?:true|1|yes|on|y|enabled)$/i.test(input)),v.literal(true)))'
+  it.each<[JSONSchema, string]>([
+    // The text "1" reads as the earlier "1", so the member also takes its value, and the
+    // default is given as that value, as Zod's `.default(1)` returns it.
+    [
+      { anyOf: [{ const: '1' }, { const: 1 }], default: 1 },
+      `v.optional(v.pipe(v.unknown(),v.metadata({anyOf:[{const:"1"},{const:1}]}),v.union([v.literal("1"),v.union([${integerMember},v.literal(1)])])),1)`,
+    ],
+    // "true" reads as the earlier "true", but "yes" still reaches `true`.
+    [
+      { oneOf: [{ const: 'true' }, { const: true }], default: true },
+      `v.optional(v.pipe(v.unknown(),v.metadata({oneOf:[{const:"true"},{const:true}]}),v.union([v.literal("true"),v.union([${booleanMember},v.literal(true)])])),true)`,
+    ],
+    // The member takes its value with no default too, as a default beside a `$ref` needs.
+    [
+      { anyOf: [{ const: '1' }, { const: 1 }] },
+      `v.pipe(v.unknown(),v.metadata({anyOf:[{const:"1"},{const:1}]}),v.union([v.literal("1"),v.union([${integerMember},v.literal(1)])]))`,
+    ],
+    // A string member is the text it is read from, so its default stays that text, which the
+    // earlier member 1 reads: Valibot cannot tell the value '1' from the wire text "1".
+    [
+      { anyOf: [{ const: 1 }, { const: '1' }], default: '1' },
+      `v.optional(v.pipe(v.unknown(),v.metadata({anyOf:[{const:1},{const:"1"}]}),v.union([${integerMember},v.literal("1")])),"1")`,
+    ],
+  ])('valibot(%o) -> %s', (schema, expected) => {
+    expect(valibot(schema, 'Schema', false, { paramIn: 'query' })).toBe(expected)
+  })
+})
+
+describe('#415: a default beside a $ref, a combinator or an array on the wire', () => {
+  const options: EmitOptions = {
+    paramIn: 'query',
+    definitions: {
+      Count: { type: 'integer', 'x-coerce': false },
+      Text: { type: 'integer' },
+      Level: { type: 'string', enum: ['1', 1, 2] },
+    },
+  }
+  const integerReader =
+    "v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:'integer'}),v.transform((input)=>globalThis.Number(input)),v.number(),v.safeInteger())"
+  const nullReader =
+    'v.pipe(v.unknown(),v.metadata({type:"null"}),v.transform((input)=>(input===\'null\'?null:input)),v.null())'
+  const arrayOnce =
+    'v.transform((input)=>(input===undefined||globalThis.Array.isArray(input)?input:[input]))'
+  const valueOrBoolean: JSONSchema = {
+    anyOf: [{ type: 'integer', 'x-coerce': false }, { type: 'boolean' }],
+  }
+  const valueOrBooleanReader =
+    'v.pipe(v.unknown(),v.metadata({anyOf:[{type:"integer"},{type:"boolean"}]}),v.union([v.pipe(v.number(),v.integer()),v.pipe(v.string(),v.metadata({type:"boolean"}),v.pipe(v.string(),v.regex(/^(?:true|1|yes|on|y|enabled|false|0|no|off|n|disabled)$/i),v.transform((input)=>/^(?:true|1|yes|on|y|enabled)$/i.test(input))))]))'
+  it.each<[JSONSchema, string]>([
+    // A `$ref` reads as its definition, whatever `x-coerce` sits beside it.
+    [{ $ref: '#/$defs/Count', default: 1 }, 'v.optional(CountSchema,1)'],
+    [
+      { $ref: '#/$defs/Text', 'x-coerce': false, default: 1 },
+      'v.pipe(v.optional(TextSchema,"1"),v.metadata({default:1}))',
+    ],
+    // A member no wire text reads as is given as itself (#292); one a text reads as, as its text.
+    [{ $ref: '#/$defs/Level', 'x-coerce': false, default: 1 }, 'v.optional(LevelSchema,1)'],
+    [
+      { $ref: '#/$defs/Level', 'x-coerce': false, default: 2 },
+      'v.pipe(v.optional(LevelSchema,"2"),v.metadata({default:2}))',
+    ],
+    // A definition the options don't hold (oas-truth passes none) is not known to read text.
+    [{ $ref: '#/$defs/Missing', default: 1 }, 'v.optional(MissingSchema,1)'],
+    // An `allOf` reads as its members, as a default in a member of its own does (#406).
+    [
+      { allOf: [{ type: 'integer', 'x-coerce': false }], default: 1 },
+      'v.optional(v.pipe(v.number(),v.integer()),1)',
+    ],
+    [
+      { allOf: [{ type: 'integer' }], 'x-coerce': false, default: 1 },
+      `v.pipe(v.optional(${integerReader},"1"),v.metadata({default:1}))`,
+    ],
+    // A keyword member the `allOf` leaves a check takes any value, so nothing reads the text.
+    [
+      { allOf: [{ minimum: 1 }], 'x-coerce': false, default: 1 },
+      "v.optional(v.pipe(v.any(),v.check((input) => (typeof input !== 'number' && typeof input !== 'bigint' || input >= 1))),1)",
+    ],
+    [{ allOf: [], default: 1 }, 'v.optional(v.any(),1)'],
+    // A union reads as its members: the value when one takes it.
+    [
+      { anyOf: [{ type: 'integer', 'x-coerce': false }, { type: 'null' }], default: 1 },
+      `v.optional(v.pipe(v.unknown(),v.metadata({anyOf:[{type:"integer"},{type:"null"}]}),v.transform((input)=>(input==='null'?null:input)),v.nullable(v.union([v.pipe(v.number(),v.integer()),${nullReader}]))),1)`,
+    ],
+    [
+      { anyOf: [{ type: 'integer' }, { type: 'null' }], 'x-coerce': false, default: 1 },
+      `v.pipe(v.optional(v.union([${integerReader},${nullReader}]),"1"),v.metadata({default:1}))`,
+    ],
+    [
+      {
+        oneOf: [
+          { type: 'integer', 'x-coerce': false },
+          { type: 'string', 'x-coerce': false },
+        ],
+        default: 1,
+      },
+      'v.optional(v.union([v.pipe(v.number(),v.integer()),v.string()]),1)',
+    ],
+    // Only one member has to read the default: the first that takes it as it is written.
+    [
+      { ...valueOrBoolean, default: true },
+      `v.pipe(v.optional(${valueOrBooleanReader},"true"),v.metadata({default:true}))`,
+    ],
+    [{ ...valueOrBoolean, default: 1 }, `v.optional(${valueOrBooleanReader},1)`],
+    // Members that take it and read the wire differently leave it to their constraints, so the
+    // union spells it as its own `x-coerce` says, as before.
+    [
+      {
+        anyOf: [
+          { type: 'integer', minimum: 5 },
+          { type: 'integer', 'x-coerce': false },
+        ],
+        'x-coerce': false,
+        default: 1,
+      },
+      "v.optional(v.union([v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:'integer',minimum:5}),v.transform((input)=>globalThis.Number(input)),v.number(),v.safeInteger(),v.minValue(5)),v.pipe(v.number(),v.integer())]),1)",
+    ],
+    [
+      {
+        oneOf: [{ type: 'integer', 'x-coerce': false, minimum: 5 }, { type: 'integer' }],
+        default: 1,
+      },
+      `v.pipe(v.optional(v.pipe(v.unknown(),v.metadata({oneOf:[{type:"integer",minimum:5},{type:"integer"}]}),v.union([v.pipe(v.number(),v.integer(),v.minValue(5)),${integerReader}])),"1"),v.metadata({default:1}))`,
+    ],
+    // A definition the options don't hold takes anything, and reads nothing known.
+    [
+      { anyOf: [{ $ref: '#/$defs/Missing' }, { type: 'integer' }], default: 1 },
+      `v.pipe(v.optional(v.union([MissingSchema,${integerReader}]),"1"),v.metadata({default:1}))`,
+    ],
+    [
+      { allOf: [valueOrBoolean, { default: true }] },
+      `v.pipe(v.optional(${valueOrBooleanReader},"true"),v.metadata({default:true}))`,
+    ],
+    [
+      { type: 'array', items: valueOrBoolean, default: [true] },
+      `v.pipe(v.optional(v.pipe(v.unknown(),v.metadata({type:"array",items:{anyOf:[{type:"integer"},{type:"boolean"}]}}),${arrayOnce},v.array(${valueOrBooleanReader})),["true"]),v.metadata({default:[true]}))`,
+    ],
+    // An array's elements are read by its items, whatever `x-coerce` the array itself carries.
+    [
+      { type: 'array', items: { type: 'integer' }, 'x-coerce': false, default: [1] },
+      `v.pipe(v.optional(v.pipe(v.unknown(),${arrayOnce},v.array(${integerReader})),["1"]),v.metadata({default:[1]}))`,
+    ],
+    [
+      { type: 'array', prefixItems: [{ type: 'integer' }], 'x-coerce': false, default: [1] },
+      `v.pipe(v.optional(v.pipe(v.unknown(),${arrayOnce},v.tuple([${integerReader}])),["1"]),v.metadata({default:[1]}))`,
+    ],
+    // A tuple reads its elements by its positions and an `unevaluatedItems` schema, not `items`.
+    [
+      {
+        type: 'array',
+        prefixItems: [{ type: 'integer' }],
+        items: { type: 'integer', 'x-coerce': false },
+        default: [1],
+      },
+      `v.pipe(v.optional(v.pipe(v.unknown(),v.metadata({type:"array",prefixItems:[{type:"integer"}],items:{type:"integer"}}),${arrayOnce},v.tuple([${integerReader}])),["1"]),v.metadata({default:[1]}))`,
+    ],
+    [
+      {
+        type: 'array',
+        prefixItems: [{ type: 'string' }],
+        unevaluatedItems: { type: 'integer', 'x-coerce': false },
+        default: ['a', 2],
+      },
+      `v.optional(v.pipe(v.unknown(),v.metadata({type:"array",prefixItems:[{type:"string"}],unevaluatedItems:{type:"integer"}}),${arrayOnce},v.tupleWithRest([v.string()],v.pipe(v.number(),v.integer()))),["a",2])`,
+    ],
+    [
+      { type: 'array', items: { type: 'integer', 'x-coerce': false }, default: [1] },
+      `v.optional(v.pipe(v.unknown(),v.metadata({type:"array",items:{type:"integer"}}),${arrayOnce},v.array(v.pipe(v.number(),v.integer()))),[1])`,
+    ],
+    [
+      { type: 'array', items: { $ref: '#/$defs/Count' }, default: [1] },
+      `v.optional(v.pipe(v.unknown(),${arrayOnce},v.array(CountSchema)),[1])`,
+    ],
+    [
+      { $ref: '#/$defs/List', type: 'array', items: { $ref: '#/$defs/Count', default: 1 } },
+      'v.array(v.optional(CountSchema,1))',
+    ],
+  ])('valibot(%o) -> %s', (schema, expected) => {
+    expect(valibot(schema, 'Schema', false, options)).toBe(expected)
+  })
+})
+
+describe('#421: a default on a union member written as a $ref or a one-value enum', () => {
+  const options: EmitOptions = {
+    paramIn: 'query',
+    definitions: { One: { const: '1' }, Num: { const: 1 } },
+  }
+  const integerMember =
+    "v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:'integer',enum:[1]}),v.transform((input)=>globalThis.Number(input)),v.literal(1))"
+  it.each<[JSONSchema, string]>([
+    // A `$ref` reads as the definition it names, so the text "1" reads as `One`, and the
+    // member 1 after it takes its value, which the default is given as.
+    [
+      { anyOf: [{ $ref: '#/$defs/One' }, { const: 1 }], default: 1 },
+      `v.optional(v.union([OneSchema,v.union([${integerMember},v.literal(1)])]),1)`,
+    ],
+    // A member that is a `$ref` takes the value of the definition it names.
+    [
+      { anyOf: [{ const: '1' }, { $ref: '#/$defs/Num' }], default: 1 },
+      'v.optional(v.union([v.literal("1"),v.union([NumSchema,v.literal(1)])]),1)',
+    ],
+    // A one-value `enum` reads as a `const` of that value, earlier or later.
+    [
+      { anyOf: [{ enum: ['1'] }, { const: 1 }], default: 1 },
+      `v.optional(v.pipe(v.unknown(),v.metadata({anyOf:[{enum:["1"]},{const:1}]}),v.union([v.literal('1'),v.union([${integerMember},v.literal(1)])])),1)`,
+    ],
+    [
+      { anyOf: [{ const: '1' }, { enum: [1] }], default: 1 },
+      `v.optional(v.pipe(v.unknown(),v.metadata({anyOf:[{const:"1"},{enum:[1]}]}),v.union([v.literal("1"),v.union([${integerMember},v.literal(1)])])),1)`,
+    ],
+  ])('valibot(%o) -> %s', (schema, expected) => {
+    expect(valibot(schema, 'Schema', false, options)).toBe(expected)
+  })
+})
+
+describe('#423: a default on a union member whose text an earlier member of any kind reads', () => {
+  const integerMember = (value: number) =>
+    `v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:'integer',enum:[${value}]}),v.transform((input)=>globalThis.Number(input)),v.literal(${value}))`
+  const integerReader =
+    "v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:'integer'}),v.transform((input)=>globalThis.Number(input)),v.number(),v.safeInteger())"
+  const booleanReader =
+    'v.pipe(v.string(),v.metadata({type:"boolean"}),v.pipe(v.string(),v.regex(/^(?:true|1|yes|on|y|enabled|false|0|no|off|n|disabled)$/i),v.transform((input)=>/^(?:true|1|yes|on|y|enabled)$/i.test(input))))'
+  const booleanMember = (value: boolean) =>
+    `v.pipe(v.string(),v.metadata({const:${value}}),v.pipe(v.string(),v.regex(/^(?:true|1|yes|on|y|enabled|false|0|no|off|n|disabled)$/i),v.transform((input)=>/^(?:true|1|yes|on|y|enabled)$/i.test(input)),v.literal(${value})))`
+  it.each<[JSONSchema, string]>([
+    // The const 1 after the earlier "1" takes its value beside a boolean member, which reads
+    // neither "true" nor "false" as another value, so it stays as it is.
+    [
+      { anyOf: [{ const: '1' }, { const: 1 }, { type: 'boolean' }], default: 1 },
+      `v.optional(v.pipe(v.unknown(),v.metadata({anyOf:[{const:"1"},{const:1},{type:"boolean"}]}),v.union([v.literal("1"),v.union([${integerMember(1)},v.literal(1)]),${booleanReader}])),1)`,
+    ],
+    // A nested union holding the hidden const takes its value, in the member that holds it.
+    [
+      { anyOf: [{ const: '1' }, { anyOf: [{ const: 1 }, { const: 2 }] }], default: 1 },
+      `v.optional(v.pipe(v.unknown(),v.metadata({anyOf:[{const:"1"},{anyOf:[{const:1},{const:2}]}]}),v.union([v.literal("1"),v.union([v.pipe(v.unknown(),v.metadata({anyOf:[{const:1},{const:2}]}),v.union([${integerMember(1)},${integerMember(2)}])),v.literal(1)])])),1)`,
+    ],
+    // A boolean ahead reads "1" as `true`.
+    [
+      { anyOf: [{ type: 'boolean' }, { const: 1 }], default: 1 },
+      `v.optional(v.pipe(v.unknown(),v.metadata({anyOf:[{type:"boolean"},{const:1}]}),v.union([${booleanReader},v.union([${integerMember(1)},v.literal(1)])])),1)`,
+    ],
+    // A const ahead shadows the integer it spells, and the boolean spelling it is.
+    [
+      { anyOf: [{ const: '1' }, { type: 'integer' }], default: 1 },
+      `v.optional(v.pipe(v.unknown(),v.metadata({anyOf:[{const:"1"},{type:"integer"}]}),v.union([v.literal("1"),v.union([${integerReader},v.literal(1)])])),1)`,
+    ],
+    [
+      { anyOf: [{ const: 'false' }, { type: 'boolean' }], default: false },
+      `v.optional(v.pipe(v.unknown(),v.metadata({anyOf:[{const:"false"},{type:"boolean"}]}),v.union([v.literal("false"),v.union([${booleanReader},v.literal(false)])])),false)`,
+    ],
+    // `true` and `false` both: a boolean const reads "1" as `true`, and "0" as `false`.
+    [
+      { anyOf: [{ const: true }, { const: false }, { type: 'integer' }] },
+      `v.pipe(v.unknown(),v.metadata({anyOf:[{const:true},{const:false},{type:"integer"}]}),v.union([${booleanMember(true)},${booleanMember(false)},v.union([${integerReader},v.literal(1),v.literal(0)])]))`,
+    ],
+    // A default a text reads back as stays that text.
+    [
+      { anyOf: [{ const: '1' }, { type: 'integer' }], default: 2 },
+      `v.pipe(v.optional(v.pipe(v.unknown(),v.metadata({anyOf:[{const:"1"},{type:"integer"}]}),v.union([v.literal("1"),v.union([${integerReader},v.literal(1)])])),"2"),v.metadata({default:2}))`,
+    ],
+  ])('valibot(%o) -> %s', (schema, expected) => {
+    expect(valibot(schema, 'Schema', false, { paramIn: 'query' })).toBe(expected)
   })
 })

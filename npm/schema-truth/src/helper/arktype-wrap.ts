@@ -1,4 +1,4 @@
-import { isArktypeDefinition, isNullable, isQuoted } from '../guard/index.js'
+import { isArktypeDefinition, isArktypeScopeThunk, isNullable, isQuoted } from '../guard/index.js'
 import type { JSONSchema } from '../parser/index.js'
 import { readCodeExtension } from './code-extensions.js'
 import type { CodeExtensionOptions } from './code-extensions.js'
@@ -86,6 +86,8 @@ function dslSplit(definition: string, separator: string) {
  * `Type` is used as it is.
  */
 export function callbackType(source: string, scopeMode: boolean) {
+  // A thunk through the scope is called when the check runs, for the `Type` it returns.
+  if (isArktypeScopeThunk(source)) return `(${source})()`
   if (scopeMode) return isArktypeDefinition(source) ? `$.type(${source})` : source
   return isQuoted(source) ? `type(${source})` : source
 }
@@ -120,14 +122,27 @@ export type ArktypeWrapOptions = CodeExtensionOptions & {
 
 /**
  * `inner` read after `readers`, each a `(data) => ...` arrow over the raw value: a morph
- * from `input` that pipes into `inner`, with `.to()` for a bare definition.
+ * from `input` that pipes into `inner`, with `.to()` for a bare definition. Inside a scope
+ * a definition is piped to in definition syntax (`[[input, "=>", reader], "|>", inner]`),
+ * which the scope resolves; `.to()` on the global `type(...)` cannot resolve an alias.
  */
 export function arktypePreprocess(
   readers: readonly string[],
   inner: string,
   input: 'unknown' | 'object' = 'unknown',
+  scopeMode = false,
 ) {
-  if (readers.length === 0) return inner
+  const [first, ...rest] = readers
+  if (first === undefined) return inner
+  if (scopeMode && isArktypeDefinition(inner)) {
+    // Each later reader is its own `unknown` morph, so TypeScript reads its input as
+    // `unknown` rather than narrowing it from the reader before.
+    const morph = rest.reduce(
+      (acc, reader) => `[${acc},"|>",["unknown","=>",${reader}]]`,
+      `["${input}","=>",${first}]`,
+    )
+    return `[${morph},"|>",${inner}]`
+  }
   if (isArktypeDefinition(inner)) {
     return `type("${input}").pipe(${readers.join(',')}).to(${inner})`
   }
@@ -153,6 +168,27 @@ export function arktypePreprocess(
 export function arktypeWrap(arktypeStr: string, schema: JSONSchema, options?: ArktypeWrapOptions) {
   const inScope = options?.scopeMode === true
   const isDefinition = isArktypeDefinition
+  // `.readonly()` exists on an object or array type, not on a union with `null`, so a
+  // nullable readonly node is made readonly before `null` joins it (#285).
+  const isReadonlyNullable =
+    schema['x-readonly'] === true && isNullable(schema) && options?.nullSchema !== true
+  if (isReadonlyNullable) {
+    const readonlyBase = isArktypeScopeThunk(arktypeStr)
+      ? `${arktypeStr}.readonly()`
+      : inScope && isDefinition(arktypeStr)
+        ? `() => $.type(${arktypeStr}).readonly()`
+        : `${isDefinition(arktypeStr) ? `type(${arktypeStr})` : arktypeStr}.readonly()`
+    const nullableReadonly = inScope ? `[${readonlyBase},"|","null"]` : `${readonlyBase}.or("null")`
+    const { 'x-readonly': _readonly, nullable: _nullable, type: types, ...rest } = schema
+    const [first, ...others] = (typeof types === 'string' ? [types] : (types ?? [])).filter(
+      (type) => type !== 'null',
+    )
+    return arktypeWrap(
+      nullableReadonly,
+      first === undefined ? rest : { ...rest, type: [first, ...others] },
+      options,
+    )
+  }
   // A quoted definition takes the string-union shortcut instead of `.or`, unless the
   // union with `null` would be too long for the string DSL.
   const withNullable =
@@ -164,29 +200,35 @@ export function arktypeWrap(arktypeStr: string, schema: JSONSchema, options?: Ar
           ? `[${arktypeStr},"|","null"]`
           : `type(${arktypeStr}).or("null")`
       : arktypeStr
-  const withReadonly =
-    schema['x-readonly'] === true
-      ? isDefinition(withNullable)
-        ? `type(${withNullable}).readonly()`
-        : `${withNullable}.readonly()`
-      : withNullable
   const brand = schema['x-brand']
-  const withBrand =
-    typeof brand === 'string'
-      ? isDefinition(withReadonly)
-        ? `type(${withReadonly}).brand("${brand}")`
-        : `${withReadonly}.brand("${brand}")`
-      : withReadonly
-
   const narrow = readCodeExtension(schema, 'x-narrow', options)
   const morph = readCodeExtension(schema, 'x-morph', options)
   const pipeExt = readCodeExtension(schema, 'x-pipe', options)
-  const codeChain = [narrow, morph, pipeExt].filter((v): v is string => v !== undefined).join('')
-  const withCodeExts = codeChain
-    ? isDefinition(withBrand)
-      ? `type(${withBrand})${codeChain}`
-      : `${withBrand}${codeChain}`
-    : withBrand
+  const chain = [
+    schema['x-readonly'] === true ? '.readonly()' : '',
+    typeof brand === 'string' ? `.brand(${JSON.stringify(brand)})` : '',
+    narrow ?? '',
+    morph ?? '',
+    pipeExt ?? '',
+  ].join('')
+  // Inside a scope the global `type(...)` cannot resolve an alias, so a wrapper goes through
+  // the scope in a thunk, which ArkType resolves at `export()` (#102); the description
+  // rides inside it.
+  // Only a definition can name a scope alias; an expression keeps its chain, as before.
+  if (inScope && chain !== '' && isDefinition(withNullable)) {
+    const described =
+      schema.description === undefined ? '' : `.describe(${JSON.stringify(schema.description)})`
+    // A thunk already goes through the scope, so the chain goes on it as it is.
+    return isArktypeScopeThunk(withNullable)
+      ? `${withNullable}${chain}${described}`
+      : `() => $.type(${withNullable})${chain}${described}`
+  }
+  const withCodeExts =
+    chain === ''
+      ? withNullable
+      : isDefinition(withNullable)
+        ? `type(${withNullable})${chain}`
+        : `${withNullable}${chain}`
   if (schema.description === undefined) return withCodeExts
   const text = JSON.stringify(schema.description)
   if (inScope && isDefinition(withCodeExts)) return `[${withCodeExts},"@",${text}]`

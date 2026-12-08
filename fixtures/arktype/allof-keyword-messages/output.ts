@@ -2,14 +2,25 @@ import { type } from 'arktype'
 
 export const Messaged = type({
   'n?': type('unknown')
-    .narrow((data, ctx) => typeof data !== 'number' || data >= 5 || ctx.mustBe('low'))
-    .narrow((data, ctx) => typeof data !== 'number' || data <= 9 || ctx.mustBe('high')),
+    .narrow(
+      (data, ctx) =>
+        (typeof data !== 'number' && typeof data !== 'bigint') || data >= 5 || ctx.mustBe('low'),
+    )
+    .narrow(
+      (data, ctx) =>
+        (typeof data !== 'number' && typeof data !== 'bigint') || data <= 9 || ctx.mustBe('high'),
+    ),
   's?': type('unknown').narrow(
     (data, ctx) =>
-      ((typeof data !== 'string' || data.length >= 3) &&
-        (typeof data !== 'string' || /^a/.test(data))) ||
+      ((typeof data !== 'string' || [...data].length >= 3) &&
+        (typeof data !== 'string' || new globalThis.RegExp('^a').test(data))) ||
       ctx.mustBe('bad'),
   ),
-})
+}).and(
+  type('object').narrow(
+    (data, ctx) =>
+      (!globalThis.Array.isArray(data) && typeof data !== 'function') || ctx.mustBe('an object'),
+  ),
+)
 
 export type Messaged = typeof Messaged.infer

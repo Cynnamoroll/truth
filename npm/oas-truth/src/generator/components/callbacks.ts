@@ -19,9 +19,11 @@ export function makeCallbacksDeclarations(
     const ident = toIdentifierPascalCase(name)
     const varName = `${ident}Callback`
     const replacements = makeSchemaReplacements(callback, adapter, {
+      label: `components.callbacks.${name}`,
       slot: 'response-content',
       ...(options?.identifiers && { identifiers: options.identifiers }),
       ...(components.schemas && { schemas: components.schemas }),
+      ...(components.mediaTypes && { mediaTypes: components.mediaTypes }),
     })
     return [
       {
