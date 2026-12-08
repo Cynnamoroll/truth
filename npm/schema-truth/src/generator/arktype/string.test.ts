@@ -7,6 +7,30 @@ describe('arktype string', () => {
   it.concurrent.each<[JSONSchema, string]>([
     [{ type: 'string' }, '"string"'],
     [{ type: 'string', format: 'email' }, '"string.email"'],
+    // A binary string is a File: the text keywords beside it are left out (#200).
+    [{ type: 'string', format: 'binary' }, '"File"'],
+    [{ type: 'string', format: 'binary', minLength: 1 }, '"File"'],
+    [{ type: 'string', format: 'binary', maxLength: 255 }, '"File"'],
+    [{ type: 'string', format: 'binary', minLength: 1, maxLength: 1 }, '"File"'],
+    [
+      {
+        type: 'string',
+        format: 'binary',
+        pattern: '^x',
+        'x-trim': true,
+        'x-toLowerCase': true,
+        'x-startsWith': 'a',
+        'x-endsWith': 'b',
+        'x-includes': 'c',
+        'x-pattern-message': 'Starts with x',
+        'x-minLength-message': 'Too short',
+      },
+      '"File"',
+    ],
+    [
+      { type: 'string', format: 'binary', maxLength: 5, 'x-error-message': 'Upload a file' },
+      'type("File").describe("Upload a file")',
+    ],
     [{ type: 'string', format: 'uuid' }, '"string.uuid"'],
     [
       { type: 'string', format: 'date' },
@@ -63,7 +87,7 @@ describe('arktype string', () => {
           maxLength: 5,
           'x-error-message': 'Exact 5',
         },
-        'type("string").narrow((data, ctx) => [...data].length === 5 || ctx.mustBe("exactly 5 characters")).describe("Exact 5")',
+        'type("string").narrow((data, ctx) => [...data].length === 5 || ctx.mustBe("Exact 5")).describe("Exact 5")',
       ],
       [
         {
@@ -93,13 +117,13 @@ describe('arktype string', () => {
 
     it('emits .narrow with ctx.mustBe for x-startsWith', () => {
       expect(string({ type: 'string', 'x-startsWith': 'https://' })).toBe(
-        'type("string").narrow((data: string, ctx) => data.startsWith("https://") || ctx.mustBe("must start with \\"https://\\""))',
+        'type("string").narrow((data: string, ctx) => data.startsWith("https://") || ctx.mustBe("a string starting with \\"https://\\""))',
       )
     })
 
     it('chains pipe morph and narrow filter', () => {
       expect(string({ type: 'string', 'x-trim': true, 'x-startsWith': 'http' })).toBe(
-        'type("string.trim").narrow((data: string, ctx) => data.startsWith("http") || ctx.mustBe("must start with \\"http\\""))',
+        'type("string.trim").narrow((data: string, ctx) => data.startsWith("http") || ctx.mustBe("a string starting with \\"http\\""))',
       )
     })
   })

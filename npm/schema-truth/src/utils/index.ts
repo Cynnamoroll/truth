@@ -99,10 +99,12 @@ export type DefaultSchema = {
   readonly enum?: readonly unknown[]
   readonly const?: unknown
   readonly items?: DefaultSchema | readonly DefaultSchema[] | boolean
+  readonly prefixItems?: readonly (DefaultSchema | boolean)[]
+  readonly unevaluatedItems?: DefaultSchema | boolean
   readonly properties?: { readonly [key: string]: DefaultSchema }
   readonly required?: readonly string[]
-  readonly additionalProperties?: boolean | object
-  readonly patternProperties?: object
+  readonly additionalProperties?: boolean | DefaultSchema
+  readonly patternProperties?: { readonly [pattern: string]: DefaultSchema | boolean }
   readonly unevaluatedProperties?: boolean | object
   readonly allOf?: readonly DefaultSchema[]
   readonly oneOf?: readonly DefaultSchema[]
@@ -122,11 +124,14 @@ type DefaultResult = { readonly keep: boolean; readonly value: unknown }
  *   for a boolean, `'7'` for a number or an integer; a number or a boolean for a
  *   string is written as text. Any other scalar of the wrong type is dropped
  *   (`'null'` for an integer, `'strict'` with the quotes for an enum).
- * - an array keeps its items when every one is a value of `items`.
- * - an object default drops keys the schema does not declare, when the emitted
- *   object has no index signature (`additionalProperties` is not `true` or a
- *   schema, and there are no `patternProperties`), and needs every `required`
- *   key. A loose or record schema keeps every key.
+ * - an array keeps its items when every one is a value of its position: a
+ *   `prefixItems` schema, then `items` (`items: false` takes no more). A draft-04
+ *   `items` list reads every item by its first schema, as the generators emit it.
+ * - an object default needs every `required` key, and reads each declared key by
+ *   its property. An undeclared key is read by the `patternProperties` it matches,
+ *   else by an `additionalProperties` schema, and kept as written when the emitted
+ *   object has an index signature for it (`additionalProperties: true`,
+ *   `unevaluatedProperties`); otherwise it is dropped.
  * - a `$ref`, or an `allOf` the node has no type of its own beside, is read as
  *   the definition it names when `definitions` has it; a `oneOf` / `anyOf` keeps
  *   the default when a member takes it, whatever `type` sits beside it.
@@ -243,12 +248,35 @@ function conformDefault(
     }
     if (type === 'array') {
       if (!Array.isArray(value)) return undefined
-      const items = schema.items
-      if (!isDefaultSchemaObject(items)) return asIs
-      const readItems = value.map((item) => conform(items, item))
-      return readItems.every((item) => item.keep)
-        ? { keep: true, value: readItems.map((item) => item.value) }
-        : undefined
+      const prefix = schema.prefixItems ?? []
+      // A tuple is emitted with every prefix position, and with more only through an
+      // `unevaluatedItems` schema (Zod's, Effect's, Valibot's and TypeBox's tuples ignore
+      // `items` beside the prefix): a shorter or longer default is dropped. Without a
+      // prefix, `items` reads every item: a draft-04 list as its first schema, as every
+      // generator emits it (#253).
+      const rest =
+        prefix.length === 0
+          ? isDefaultSchemaList(schema.items)
+            ? firstSchemaOf(schema.items)
+            : schema.items
+          : isDefaultSchemaObject(schema.unevaluatedItems)
+            ? schema.unevaluatedItems
+            : false
+      if (value.length < prefix.length) return undefined
+      if (rest === false && value.length > prefix.length) return undefined
+      const readItems = value.map((item: unknown, index): DefaultResult => {
+        const position = index < prefix.length ? prefix[index] : rest
+        // A `false` position takes no item.
+        if (position === false) return { keep: false, value: item }
+        return isDefaultSchemaObject(position)
+          ? conform(position, item)
+          : { keep: true, value: item }
+      })
+      if (!readItems.every((item) => item.keep)) return undefined
+      // Unchanged, it is the value itself, as an unchanged object is.
+      return readItems.every((item, index) => item.value === value[index])
+        ? asIs
+        : { keep: true, value: readItems.map((item) => item.value) }
     }
     if (type === 'object') return readObject(schema, value, conform)
     // `date`, or a type the generators do not know: taken as written.
@@ -272,20 +300,71 @@ function readObject(
   conform: (schema: DefaultSchema, value: unknown) => DefaultResult,
 ) {
   if (!isDeclaredObject(value)) return undefined
-  if (schema.properties === undefined || canHoldUndeclaredKeys(schema)) {
-    return { keep: true, value }
-  }
-  const declared = schema.properties
-  if ((schema.required ?? []).some((key) => !Object.hasOwn(value, key))) return undefined
+  const declared = schema.properties ?? {}
+  const patterns = Object.entries(schema.patternProperties ?? {})
+  const { additionalProperties } = schema
+  // An object with no `properties` keeps its keys as written, as before any were read; one
+  // closed by `additionalProperties: false` or `unevaluatedProperties: false` keeps none.
+  // `unevaluatedProperties: false` closes only an object that declares its own keys and
+  // has no combinator to declare others; beside an `allOf` the default stays as written.
+  const isClosed =
+    additionalProperties === false ||
+    (schema.unevaluatedProperties === false &&
+      schema.properties !== undefined &&
+      schema.allOf === undefined &&
+      schema.anyOf === undefined &&
+      schema.oneOf === undefined)
+  const isOpen = !isClosed && (schema.properties === undefined || canHoldUndeclaredKeys(schema))
   const kept: { [key: string]: unknown } = {}
   for (const [key, item] of Object.entries(value)) {
     const property = Object.hasOwn(declared, key) ? declared[key] : undefined
-    if (property === undefined) continue
-    const result = conform(property, item)
-    if (!result.keep) return undefined
-    kept[key] = result.value
+    const matching = patterns.flatMap(([pattern, patternSchema]) =>
+      isPatternMatch(pattern, key) ? [patternSchema] : [],
+    )
+    // A `false` pattern forbids the keys it matches: the key is dropped.
+    if (matching.includes(false)) continue
+    // The schemas that read the key, as the emitted object checks it: its property and each
+    // pattern it matches, else an `additionalProperties` schema.
+    const named = [...(property === undefined ? [] : [property]), ...matching].filter(
+      (reader) => typeof reader === 'object',
+    )
+    const readers =
+      named.length > 0 || property !== undefined || matching.length > 0
+        ? named
+        : typeof additionalProperties === 'object'
+          ? [additionalProperties]
+          : []
+    if (readers.length === 0 && !isOpen && property === undefined && matching.length === 0) {
+      continue
+    }
+    const result = readers.reduce<DefaultResult>(
+      (read, reader) => (read.keep ? conform(reader, read.value) : read),
+      { keep: true, value: item },
+    )
+    // Every reader checks the key, so the value it ends with must be one each of them keeps
+    // as it is: patterns that read it differently (`integer` and `string`) drop the default.
+    const isSettled =
+      result.keep &&
+      readers.every((reader) => {
+        const again = conform(reader, result.value)
+        return again.keep && JSON.stringify(again.value) === JSON.stringify(result.value)
+      })
+    if (!isSettled) return undefined
+    // A plain assignment of `__proto__` would set the prototype and drop the key.
+    Object.defineProperty(kept, key, {
+      value: result.value,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    })
   }
-  return { keep: true, value: kept }
+  // Every `required` key is still there once the forbidden ones are dropped.
+  if ((schema.required ?? []).some((key) => !Object.hasOwn(kept, key))) return undefined
+  // Unchanged, it is the value itself: a union prefers the member that keeps it as written.
+  const keys = Object.keys(kept)
+  const isUnchanged =
+    keys.length === Object.keys(value).length && keys.every((key) => kept[key] === value[key])
+  return { keep: true, value: isUnchanged ? value : kept }
 }
 
 /** The definition a local `$ref` names, when `definitions` has it. */
@@ -313,14 +392,40 @@ function typeOf(value: unknown) {
   return undefined
 }
 
-function isDefaultSchemaObject(
+export function isDefaultSchemaObject(
   value: DefaultSchema | readonly DefaultSchema[] | boolean | undefined,
 ): value is DefaultSchema {
   return typeof value === 'object' && !Array.isArray(value)
 }
 
+export function isDefaultSchemaList(
+  value: DefaultSchema | readonly DefaultSchema[] | boolean | undefined,
+): value is readonly DefaultSchema[] {
+  return Array.isArray(value)
+}
+
+/** A list's first schema, as `itemsSchemaOf` reads it: a boolean entry checks nothing. */
+export function firstSchemaOf(list: readonly DefaultSchema[]) {
+  const [first] = list
+  return isDefaultSchemaObject(first) ? first : undefined
+}
+
 function isDeclaredObject(value: unknown): value is { readonly [key: string]: unknown } {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** Whether `key` matches a `patternProperties` pattern; a pattern RegExp cannot read matches none. */
+export function isPatternMatch(pattern: string, key: string) {
+  // As the emitted validators build it: with the `u` flag when the pattern compiles with it,
+  // without it otherwise (`^x\-`).
+  for (const flags of ['u', '']) {
+    try {
+      return new RegExp(pattern, flags).test(key)
+    } catch {
+      // Try the next flags.
+    }
+  }
+  return false
 }
 
 /** Whether a generated object type accepts keys the schema does not name. */
@@ -466,4 +571,51 @@ export function resolveOpenAPIRef($ref: string) {
  */
 export function makeSafeKey(key: string) {
   return isValidIdentifier(key) ? key : JSON.stringify(key)
+}
+
+/**
+ * A key in an object literal in value position: `makeSafeKey`, but `__proto__` is a computed
+ * key. A plain `__proto__:` (quoted or not) sets the literal's prototype instead of an own
+ * property.
+ */
+export function makeOwnKey(key: string) {
+  return key === '__proto__' ? '["__proto__"]' : makeSafeKey(key)
+}
+
+/** Whether `JSON.stringify` writes nothing for `value` (and `null` for it in an array). */
+function isUnwritable(value: unknown) {
+  return value === undefined || typeof value === 'function' || typeof value === 'symbol'
+}
+
+/** Whether `value` is an object `JSON.stringify` reads through its `toJSON`. */
+function hasToJSON(value: unknown): value is { readonly toJSON: () => unknown } {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'toJSON' in value &&
+    typeof value.toJSON === 'function'
+  )
+}
+
+/** A quoted key in an object literal in value position, `__proto__` computed (`makeOwnKey`). */
+export function quotedOwnKey(key: string) {
+  return key === '__proto__' ? '["__proto__"]' : JSON.stringify(key)
+}
+
+/**
+ * A JSON value as a JavaScript expression: what `JSON.stringify` writes, but an object's
+ * `__proto__` key is computed, so the value keeps it as an own property.
+ */
+export function jsonLiteral(value: unknown): string {
+  // As `JSON.stringify` reads them: a `Date` (a YAML timestamp) through its `toJSON`, and an
+  // array item it cannot write as `null`.
+  if (hasToJSON(value)) return jsonLiteral(value.toJSON())
+  if (Array.isArray(value)) {
+    return `[${value.map((item: unknown) => (isUnwritable(item) ? 'null' : jsonLiteral(item))).join(',')}]`
+  }
+  if (typeof value !== 'object' || value === null) return JSON.stringify(value)
+  const members = Object.entries(value).flatMap(([key, item]) =>
+    isUnwritable(item) ? [] : [`${quotedOwnKey(key)}:${jsonLiteral(item)}`],
+  )
+  return `{${members.join(',')}}`
 }

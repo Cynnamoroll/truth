@@ -1,6 +1,7 @@
 import type { ComponentAdapter } from '../../adapter/index.js'
 import { isParamStyle } from '../../adapter/index.js'
-import { pinInlineDiscriminatorValues } from '../../helper/discriminator.js'
+import { contentSchema } from '../../helper/content.js'
+import { prepareInlineSchema, schemaIdentifiersOf } from '../../helper/discriminator.js'
 import type { Components } from '../../openapi/index.js'
 import { declarationFileName, toIdentifierPascalCase } from '../../utils/index.js'
 import type { ComponentCodeOptions } from './declaration.js'
@@ -13,17 +14,31 @@ export function makeParametersDeclarations(
 ) {
   const { parameters } = components
   if (!parameters) return []
+  const identifiers =
+    options?.identifiers ??
+    (components.schemas === undefined ? undefined : schemaIdentifiersOf(components.schemas))
   return Object.entries(parameters).flatMap(([name, param]) => {
-    if (!param.schema) return []
+    // A parameter given by `content` holds the schema of its one media type, and its text is
+    // serialized as that media type (JSON parsed before the check).
+    const content =
+      param.schema || adapter.readsContentType !== true
+        ? undefined
+        : contentSchema(param.content, components.mediaTypes)
+    const schema = param.schema ?? content?.schema
+    if (schema === undefined) return []
     const ident = toIdentifierPascalCase(name)
     const varName = `${ident}ParamsSchema`
     const raw = adapter.toExpression(
-      pinInlineDiscriminatorValues(param.schema, components.schemas),
+      prepareInlineSchema(schema, components.schemas, identifiers, `components.parameters.${name}`),
       param.in,
       {
-        ...(param.style !== undefined && isParamStyle(param.style) && { style: param.style }),
-        ...(param.explode !== undefined && { explode: param.explode }),
+        // `style` and `explode` do not apply to a parameter given by `content`.
+        ...(content === undefined &&
+          param.style !== undefined &&
+          isParamStyle(param.style) && { style: param.style }),
+        ...(content === undefined && param.explode !== undefined && { explode: param.explode }),
         ...(param.allowEmptyValue !== undefined && { allowEmptyValue: param.allowEmptyValue }),
+        ...(content !== undefined && { contentType: content.mediaType }),
       },
     )
     const expr = adapter.wrapSchema ? adapter.wrapSchema(raw, 'parameter') : raw

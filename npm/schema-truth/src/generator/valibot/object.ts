@@ -8,7 +8,7 @@ import {
 } from '../../guard/index.js'
 import {
   hasBranchKeys,
-  isOptionalByDefault,
+  isOptionalByKeptDefault,
   evaluatedObjectKeysCheck,
   objectEvaluatedKeys,
   ownProperties,
@@ -18,12 +18,12 @@ import {
   requiredKeysCheck,
   withoutShadowedUnevaluated,
 } from '../../helper/index.js'
-import { regexConstructor } from '../../helper/regex.js'
+import { withRegex } from '../../helper/regex.js'
 import type { EmitOptions } from '../../options/index.js'
 import type { JSONSchema } from '../../parser/index.js'
 import {
   issueMessageExpression,
-  makeSafeKey,
+  makeOwnKey,
   valibotError,
   valibotErrorPart,
 } from '../../utils/index.js'
@@ -86,7 +86,7 @@ export function object(
     schema.patternProperties
       ? Object.entries(schema.patternProperties).map(([pattern, propSchema]) => {
           const s = valibot(propSchema, rootName, isValibot, options)
-          return `v.check((input)=>Object.entries(input).every(([key,value])=>!${regexConstructor(pattern)}.test(key)||v.safeParse(${s},value).success)${patternErrorArg})`
+          return `v.check((input)=>${withRegex(pattern, (re) => `globalThis.Object.entries(input).every(([key,value])=>!${re}.test(key)||v.safeParse(${s},value).success)`)}${patternErrorArg})`
         })
       : []
 
@@ -109,7 +109,7 @@ export function object(
     (key) => !Object.hasOwn(properties, key),
   )
   // The keys the key check counts as evaluated, branch by branch.
-  const evaluatedKeys = objectEvaluatedKeys(schema, options?.definitions)
+  const evaluatedKeys = objectEvaluatedKeys(schema, options?.definitions, isOptionalByKeptDefault)
   const unevaluated = schema.unevaluatedProperties
   const closed = schema.additionalProperties === false || unevaluated === false
   // A key outside `properties` is still allowed when a pattern, a schema or a branch
@@ -165,9 +165,12 @@ export function object(
   // A property with a default is already `v.optional(..., default)` from its own emitter;
   // wrapped in a second `v.optional()` the default would never be reached.
   const hasOwnDefault = Object.values(properties).some((propSchema) =>
-    isOptionalByDefault(propSchema, options?.definitions),
+    isOptionalByKeptDefault(propSchema, options?.definitions),
   )
+  // `v.object` copies each entry with a plain assignment, so a `__proto__` entry would let
+  // the input set the output's prototype. It is left out, unchecked, as before (#248).
   const props = Object.entries(properties)
+    .filter(([key]) => key !== '__proto__')
     .map(([key, propSchema]) => {
       const parsed = valibot(
         propSchema,
@@ -176,8 +179,8 @@ export function object(
         propertyEmitOptions(key, propSchema, options) ?? options,
       )
       if (!parsed) return null
-      const safeKey = makeSafeKey(key)
-      return required.has(key) || isOptionalByDefault(propSchema, options?.definitions)
+      const safeKey = makeOwnKey(key)
+      return required.has(key) || isOptionalByKeptDefault(propSchema, options?.definitions)
         ? `${safeKey}:${parsed}`
         : `${safeKey}:v.optional(${parsed})`
     })
@@ -202,11 +205,11 @@ export function object(
 
   const minPropertiesCheck =
     typeof schema.minProperties === 'number'
-      ? `v.check((input)=>Object.keys(input).length>=${schema.minProperties}${minErrorArg})`
+      ? `v.check((input)=>globalThis.Object.keys(input).length>=${schema.minProperties}${minErrorArg})`
       : ''
   const maxPropertiesCheck =
     typeof schema.maxProperties === 'number'
-      ? `v.check((input)=>Object.keys(input).length<=${schema.maxProperties}${maxErrorArg})`
+      ? `v.check((input)=>globalThis.Object.keys(input).length<=${schema.maxProperties}${maxErrorArg})`
       : ''
   const dependentRequiredChecks: readonly string[] = schema.dependentRequired
     ? Object.entries(schema.dependentRequired)
@@ -274,9 +277,9 @@ export function object(
       check,
     )
   const unevaluatedKeysCheck = closedByCheck
-    ? `v.check((input)=>${keysCheck((isEvaluated) => (isEvaluated === undefined ? 'Object.keys(input).length===0' : `Object.keys(input).every((key)=>${isEvaluated})`))}${valibotErrorPart(strictExtrasMessage ?? errorMessage)})`
+    ? `v.check((input)=>${keysCheck((isEvaluated) => (isEvaluated === undefined ? 'globalThis.Object.keys(input).length===0' : `globalThis.Object.keys(input).every((key)=>${isEvaluated})`))}${valibotErrorPart(strictExtrasMessage ?? errorMessage)})`
     : extraSchema !== undefined
-      ? `v.check((input)=>${keysCheck((isEvaluated) => `${isEvaluated === undefined ? 'Object.values(input).every((value)=>' : `Object.entries(input).every(([key,value])=>${isEvaluated}||`}v.safeParse(${valibot(extraSchema, rootName, isValibot, options)},value).success)`)}${valibotErrorPart(extraMessage ?? errorMessage)})`
+      ? `v.check((input)=>${keysCheck((isEvaluated) => `${isEvaluated === undefined ? 'globalThis.Object.values(input).every((value)=>' : `globalThis.Object.entries(input).every(([key,value])=>${isEvaluated}||`}v.safeParse(${valibot(extraSchema, rootName, isValibot, options)},value).success)`)}${valibotErrorPart(extraMessage ?? errorMessage)})`
       : ''
   const actions = [
     minPropertiesCheck,

@@ -23,6 +23,11 @@ export function isRecord(value: unknown): value is { readonly [k: string]: unkno
   return typeof value === 'object' && value !== null
 }
 
+/** A JSON object read as a schema node: what a pointer reaches, a walk visits or a rewrite returns. */
+export function isSchemaNode(value: unknown): value is JSONSchema {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
 /**
  * A non-array object. Distinct from {@link isRecord}: an enum member that is an array
  * needs a tuple matcher, and one that is a plain object needs an object matcher, so the
@@ -219,6 +224,26 @@ export function readsRecordKeys(schema: JSONSchema) {
 }
 
 /**
+ * Whether a node with no `type` (and no `properties`) is only keywords that read an object's
+ * keys (`required`, `minProperties`, ...): they hold when the value is an object, and any
+ * other value passes, as JSON Schema reads them (#170).
+ */
+export function isUntypedObjectCheck(schema: JSONSchema) {
+  if (schema.type !== undefined || schema.properties !== undefined) return false
+  // A bare `additionalProperties` / `unevaluatedProperties` member is left as it was: an
+  // `allOf` closed that way sees no sibling's `properties`, and would refuse every key.
+  const {
+    if: _if,
+    then: _then,
+    else: _else,
+    additionalProperties: _additional,
+    unevaluatedProperties: _unevaluated,
+    ...keys
+  } = schema
+  return readsObjectKeys(keys)
+}
+
+/**
  * Whether an object node has a keyword that reads its keys beyond `properties`: such a node
  * goes through the full object builder even with no `properties` (#131).
  */
@@ -312,9 +337,16 @@ export function isQuoted(source: string) {
 export function isArktypeDefinition(source: string) {
   return (
     isQuoted(source) ||
+    // A wrapper inside a scope, a thunk through it (#102), composes as a definition does.
+    isArktypeScopeThunk(source) ||
     (source.startsWith('{') && source.endsWith('}')) ||
     (source.startsWith('[') && source.endsWith(']'))
   )
+}
+
+/** Whether `source` is a thunk through a scope, `() => $.type(...)...` (#102). */
+export function isArktypeScopeThunk(source: string) {
+  return source.startsWith('() => $.type(')
 }
 
 /** Whether a value is one JSON can hold: a scalar, `null`, or an array or object of them. */

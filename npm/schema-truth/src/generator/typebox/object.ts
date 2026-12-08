@@ -1,7 +1,7 @@
-import { hasCombinator } from '../../guard/index.js'
+import { hasCombinator, readsObjectKeys } from '../../guard/index.js'
 import { typeboxDefaultOpt, typeboxMetaOpts, typeboxRefOpt } from '../../helper/meta.js'
 import type { JSONSchema } from '../../parser/index.js'
-import { makeSafeKey } from '../../utils/index.js'
+import { makeOwnKey, quotedOwnKey } from '../../utils/index.js'
 import { nestedTypeboxOptions, typebox } from './typebox.js'
 import type { TypeboxOptions } from './typebox.js'
 
@@ -42,19 +42,36 @@ export function object(
       ...typeboxRefOpt(options?.ref),
       ...buildAdvancedOpts(schema, rootName, isTypebox, childOptions),
       ...typeboxMetaOpts(schema),
-      ...typeboxDefaultOpt(schema),
+      ...typeboxDefaultOpt(schema, false, options?.definitions),
     ].filter((v) => v !== undefined)
     return recordOpts.length === 0
       ? `Type.Record(Type.String(),${value})`
       : `Type.Record(Type.String(),${value},{${recordOpts.join(',')}})`
   }
 
+  // TypeBox reads `required` from the properties: with none, a required key is declared as
+  // an unknown property, so `Value.Check` holds it (an `required` option alone is ignored).
+  // A closed object, or one whose patterns read the key, is left as it is: a declared key
+  // would escape `additionalProperties: false` and the patterns.
+  const requiredKeys = schema.required ?? []
+  // A declared property counts as evaluated, so `unevaluatedProperties` (other than
+  // `true`) would let the required key through too (#261).
+  const isOpen =
+    (schema.additionalProperties === undefined || schema.additionalProperties === true) &&
+    schema.patternProperties === undefined &&
+    (schema.unevaluatedProperties === undefined || schema.unevaluatedProperties === true)
+  if (!schema.properties && requiredKeys.length > 0 && isOpen) {
+    const properties = Object.fromEntries(requiredKeys.map((key) => [key, {}]))
+    return object({ ...schema, properties }, rootName, isTypebox, options)
+  }
+
   if (!schema.properties) {
-    if (schema.additionalProperties === true) {
+    // An open object a keyword reads the keys of is checked as an object with those options.
+    if (schema.additionalProperties === true && !readsObjectKeys(schema)) {
       const anyOpts = [
         ...typeboxRefOpt(options?.ref),
         ...typeboxMetaOpts(schema),
-        ...typeboxDefaultOpt(schema),
+        ...typeboxDefaultOpt(schema, false, options?.definitions),
       ]
       return anyOpts.length === 0 ? 'Type.Any()' : `Type.Any({${anyOpts.join(',')}})`
     }
@@ -67,7 +84,7 @@ export function object(
           : undefined,
       ...buildAdvancedOpts(schema, rootName, isTypebox, childOptions),
       ...typeboxMetaOpts(schema),
-      ...typeboxDefaultOpt(schema),
+      ...typeboxDefaultOpt(schema, false, options?.definitions),
     ].filter((v) => v !== undefined)
     return emptyOpts.length === 0 ? 'Type.Object({})' : `Type.Object({},{${emptyOpts.join(',')}})`
   }
@@ -76,13 +93,13 @@ export function object(
   // A required key no property declares only has to be present, with any value.
   const undeclaredRequired = (schema.required ?? [])
     .filter((key) => !Object.hasOwn(schema.properties ?? {}, key))
-    .map((key) => `${makeSafeKey(key)}:Type.Unknown()`)
+    .map((key) => `${makeOwnKey(key)}:Type.Unknown()`)
   const props = [
     ...Object.entries(schema.properties)
       .map(([key, propSchema]) => {
         const parsed = typebox(propSchema, rootName, isTypebox, childOptions)
         if (!parsed) return null
-        const safeKey = makeSafeKey(key)
+        const safeKey = makeOwnKey(key)
         // A property with a default its output carries is already `Type.Optional` from its
         // own emitter, so it is not wrapped a second time.
         return required.has(key) || /^(?:Type\.Readonly\()*Type\.Optional\(/.test(parsed)
@@ -169,7 +186,7 @@ export function object(
     ...buildAdvancedOpts(schema, rootName, isTypebox, childOptions),
     objectErrorMessageField,
     ...typeboxMetaOpts(schema),
-    ...typeboxDefaultOpt(schema),
+    ...typeboxDefaultOpt(schema, false, options?.definitions),
   ].filter((v) => v !== undefined)
   const opts = optParts.length > 0 ? `,{${optParts.join(',')}}` : ''
   return `Type.Object({${props.join(',')}}${opts})`
@@ -190,13 +207,13 @@ function buildAdvancedOpts(
     ? `patternProperties:{${Object.entries(schema.patternProperties)
         .map(
           ([pattern, propSchema]) =>
-            `${JSON.stringify(pattern)}:${typebox(propSchema, rootName, isTypebox, options)}`,
+            `${quotedOwnKey(pattern)}:${typebox(propSchema, rootName, isTypebox, options)}`,
         )
         .join(',')}}`
     : undefined
   const dependentRequiredOpt = schema.dependentRequired
     ? `dependentRequired:{${Object.entries(schema.dependentRequired)
-        .map(([key, deps]) => `${JSON.stringify(key)}:${JSON.stringify(deps)}`)
+        .map(([key, deps]) => `${quotedOwnKey(key)}:${JSON.stringify(deps)}`)
         .join(',')}}`
     : undefined
   const ifOpt = schema.if ? `if:${typebox(schema.if, rootName, isTypebox, options)}` : undefined

@@ -1,13 +1,50 @@
 import { scope } from 'arktype'
 
 const types = scope({
-  ConnectionBase: { 'name?': 'string', 'type?': "'Sample' | 'Kafka'" },
-  KafkaConnection: ['ConnectionBase', '&', { 'bootstrapServers?': 'string' }],
+  ConnectionBase: [
+    { 'name?': 'string', 'type?': "'Sample' | 'Kafka'" },
+    '&',
+    [
+      'object',
+      ':',
+      (data, ctx) =>
+        (!globalThis.Array.isArray(data) && typeof data !== 'function') || ctx.mustBe('an object'),
+    ],
+  ],
+  KafkaConnection: [
+    'ConnectionBase',
+    '&',
+    [
+      { 'bootstrapServers?': 'string' },
+      '&',
+      [
+        'object',
+        ':',
+        (data, ctx) =>
+          (!globalThis.Array.isArray(data) && typeof data !== 'function') ||
+          ctx.mustBe('an object'),
+      ],
+    ],
+  ],
   SampleConnection: 'ConnectionBase',
   Connection: [
-    ['SampleConnection', '&', { type: "'Sample'" }],
-    '|',
-    ['KafkaConnection', '&', { type: "'Kafka'" }],
+    [
+      { 'name?': 'string', 'type?': "'Sample' | 'Kafka'" },
+      '&',
+      [
+        'object',
+        ':',
+        (data, ctx) =>
+          (!globalThis.Array.isArray(data) && typeof data !== 'function') ||
+          ctx.mustBe('an object'),
+      ],
+    ],
+    '&',
+    [
+      ['SampleConnection', '&', { type: "'Sample'" }],
+      '|',
+      ['KafkaConnection', '&', { type: "'Kafka'" }],
+    ],
   ],
   Connections: 'Connection[]',
 }).export()

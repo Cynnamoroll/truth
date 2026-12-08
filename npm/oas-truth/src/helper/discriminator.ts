@@ -1,5 +1,11 @@
 import type { Schema } from '../openapi/index.js'
-import { isRecord, schemaRefToName } from '../utils/index.js'
+import {
+  isRecord,
+  makeSchemaIdentifiers,
+  schemaRefToName,
+  toIdentifierPascalCase,
+} from '../utils/index.js'
+import { assertAcyclicSchema } from './cycle.js'
 
 /** Keys whose value is a subschema (or a list of them) and keys whose value maps names to subschemas. */
 const SUBSCHEMA_KEYS: ReadonlySet<string> = new Set([
@@ -47,8 +53,9 @@ export function mapSchema(schema: Schema, rewrite: (node: Schema) => Schema) {
 }
 
 /** The component key a `#/components/schemas/...` reference names; undefined for any other reference. */
-export function componentSchemaKey(ref: string) {
-  return ref.startsWith('#/components/schemas/') ? schemaRefToName(ref) : undefined
+function componentSchemaKey(ref: string) {
+  // A deeper pointer (`#/components/schemas/Foo/properties/bar`) names a part of a schema.
+  return /^#\/components\/schemas\/[^/]+$/u.test(ref) ? schemaRefToName(ref) : undefined
 }
 
 /**
@@ -60,16 +67,29 @@ export function mappingTargetKey(target: string) {
 }
 
 /** A keyword's value as a list, or none when the unsanitized document holds something else. */
-export function listOf(value: unknown): readonly unknown[] {
+function listOf(value: unknown): readonly unknown[] {
   return Array.isArray(value) ? value : []
 }
 
-/** The string values a schema's own `propertyName` property is held to (`const` / `enum`). */
-function ownDiscriminatorValues(schema: Schema, propertyName: string) {
+/**
+ * The string values a schema's own `propertyName` property is held to (`const` / `enum`).
+ * A component alias (`Eq: { $ref: EqImpl }`), or an `allOf` entry that is one, is followed
+ * to the schema it names. `visited` is shared by the whole walk: it stops a cycle of
+ * aliases, and a schema reached by a second route gave no value on the first.
+ */
+function ownDiscriminatorValues(
+  schema: Schema,
+  propertyName: string,
+  schemas: { readonly [k: string]: Schema },
+  visited = new Set<Schema>(),
+): readonly string[] | undefined {
+  if (visited.has(schema)) return undefined
+  visited.add(schema)
   // The document is not sanitized yet, so a keyword may hold the wrong kind of value.
-  const holders = [schema, ...listOf(schema.allOf)]
+  const holders = [schema, ...listOf(schema.allOf)].filter(isSchema)
+  // A schema's own `properties` win: a subtype (`allOf: [{ $ref: Pet }, { ... const: cat }]`)
+  // narrows the base's values, and a `$ref` beside its own `properties` is narrowed by them.
   for (const holder of holders) {
-    if (!isSchema(holder)) continue
     const property = holder.properties?.[propertyName]
     if (!isSchema(property)) continue
     if (typeof property.const === 'string') return [property.const]
@@ -78,14 +98,26 @@ function ownDiscriminatorValues(schema: Schema, propertyName: string) {
     )
     if (values.length > 0) return values
   }
+  for (const holder of holders) {
+    const key = typeof holder.$ref === 'string' ? componentSchemaKey(holder.$ref) : undefined
+    const target = key !== undefined && Object.hasOwn(schemas, key) ? schemas[key] : undefined
+    const followed =
+      target === undefined
+        ? undefined
+        : ownDiscriminatorValues(target, propertyName, schemas, visited)
+    // An alias is the schema it names. A base an `allOf` extends holds every subtype's values
+    // (`Pet.petType: [Cat, Dog]`), so it speaks for this schema only when it allows one.
+    if (followed !== undefined && (holder === schema || followed.length === 1)) return followed
+  }
   return undefined
 }
 
 /**
  * The own values each unmapped member keeps: those no other member, mapping key or
- * fallback name also claims, as schema-truth's `discriminatedMembers` decides. A member
+ * fallback name also claims, as schema-truth's `discriminatedMembers` decides (oas-truth also
+ * follows a component alias to its values, which schema-truth does not). A member
  * left with none keeps its schema name (`undefined` here), which is then claimed too,
- * unless that name is a mapping key whose target resolves to another schema (#74).
+ * unless that name is a mapping key, resolvable here or not (#74, #150).
  */
 function distinctOwnValues(
   mappingKeys: readonly string[],
@@ -143,16 +175,14 @@ export function pinOwnDiscriminatorValues(node: Schema, schemas: { readonly [k: 
     const key = componentSchemaKey(ref)
     if (key === undefined || mapped.has(key)) return []
     const target = Object.hasOwn(schemas, key) ? schemas[key] : undefined
-    const own = target === undefined ? undefined : ownDiscriminatorValues(target, propertyName)
+    const own =
+      target === undefined ? undefined : ownDiscriminatorValues(target, propertyName, schemas)
     return [{ ref, name: key, own }]
   })
   const chosen = distinctOwnValues(
-    mapping.map(([value]) => value),
-    new Set(
-      mapping.flatMap(([value, target]) =>
-        typeof target === 'string' && mappingTargetKey(target) !== undefined ? [value] : [],
-      ),
-    ),
+    // A key whose target is not a string is no mapping entry, as schema-truth reads it.
+    mapping.flatMap(([value, target]) => (typeof target === 'string' ? [value] : [])),
+    new Set(mapping.flatMap(([value, target]) => (typeof target === 'string' ? [value] : []))),
     unmapped,
   )
   const pinned = unmapped.flatMap(({ ref }, index) =>
@@ -165,16 +195,138 @@ export function pinOwnDiscriminatorValues(node: Schema, schemas: { readonly [k: 
   }
 }
 
+const identifierMaps = new WeakMap<object, ReadonlyMap<string, string>>()
+
 /**
- * An inline schema with each discriminator's unmapped members pinned to their own values,
- * as `components.schemas` declarations get them: a discriminator reads the same wherever it
- * is written (#109).
+ * The collision map `components.schemas` declarations are named by, built once per
+ * `schemas` object: every inline schema of a document reads the same one.
  */
-export function pinInlineDiscriminatorValues(
+export function schemaIdentifiersOf(schemas: { readonly [k: string]: Schema }) {
+  const cached = identifierMaps.get(schemas)
+  if (cached !== undefined) return cached
+  const built: ReadonlyMap<string, string> = makeSchemaIdentifiers(schemas)
+  identifierMaps.set(schemas, built)
+  return built
+}
+
+/**
+ * An inline schema prepared as `components.schemas` declarations are: each discriminator's
+ * unmapped members pinned to their own values (#109), and each `$ref` and mapping target
+ * renamed by a collision (`foo-bar` and `FooBar` declared as `FooBarSchema` /
+ * `FooBar2Schema`), so a discriminator reads the same wherever it is written.
+ */
+export function prepareInlineSchema(
   schema: Schema,
   schemas: { readonly [k: string]: Schema } | undefined,
+  identifiers?: ReadonlyMap<string, string>,
+  slot = 'an inline schema',
 ) {
-  return schemas === undefined
-    ? schema
-    : mapSchema(schema, (node) => pinOwnDiscriminatorValues(node, schemas))
+  assertAcyclicSchema(schema, slot)
+  const names = identifiers ?? (schemas === undefined ? undefined : schemaIdentifiersOf(schemas))
+  if (names === undefined) return schema
+  // Pinning reads the members' schemas; the rename needs only the map.
+  const pinned =
+    schemas === undefined
+      ? schema
+      : mapSchema(schema, (node) =>
+          pinRenamedMemberValues(pinOwnDiscriminatorValues(node, schemas), names),
+        )
+  return mapSchema(pinned, (node) => rewriteCollisionRef(node, names))
+}
+
+/** The node's own `$ref` and its discriminator mapping targets renamed by a collision. */
+export function rewriteCollisionRef(
+  node: Schema,
+  identifiers: ReadonlyMap<string, string>,
+): Schema {
+  return rewriteRef(rewriteMappingTargets(node, identifiers), identifiers)
+}
+
+/** The node's own `$ref` renamed by a collision; its mapping is left as it is. */
+export function rewriteRef(node: Schema, identifiers: ReadonlyMap<string, string>): Schema {
+  const key = typeof node.$ref === 'string' ? componentSchemaKey(node.$ref) : undefined
+  if (key === undefined) return node
+  const ident = renamedIdentifier(key, identifiers)
+  return ident === undefined ? node : { ...node, $ref: `#/components/schemas/${ident}` }
+}
+
+/** The identifier a component key was renamed to by a collision, or undefined when it kept its own. */
+function renamedIdentifier(key: string, identifiers: ReadonlyMap<string, string>) {
+  const ident = identifiers.get(key)
+  return ident === undefined || ident === toIdentifierPascalCase(key) ? undefined : ident
+}
+
+/**
+ * The discriminator `mapping` targets follow a collision rename as the members' `$ref`s do,
+ * so a target still names the schema its key meant (a bare name included).
+ */
+export function rewriteMappingTargets(
+  node: Schema,
+  identifiers: ReadonlyMap<string, string>,
+): Schema {
+  const { discriminator } = node
+  if (!isSchema(discriminator) || !isRecord(discriminator.mapping)) return node
+  const entries = Object.entries(discriminator.mapping)
+  const renamed = entries.map(([value, target]) => {
+    const key = typeof target === 'string' ? mappingTargetKey(target) : undefined
+    const ident = key === undefined ? undefined : renamedIdentifier(key, identifiers)
+    return [value, ident === undefined ? target : `#/components/schemas/${ident}`] as const
+  })
+  if (renamed.every(([, target], index) => target === entries[index]?.[1])) return node
+  return { ...node, discriminator: { ...discriminator, mapping: Object.fromEntries(renamed) } }
+}
+
+/**
+ * Pins the schema key as the discriminator value of an unmapped member whose identifier a
+ * collision renamed: its implicit value is the schema name, but once its `$ref` names the
+ * suffixed identifier (`FooBar2`), that is what a generator would read. Runs before the
+ * rename, so the pinned target is the member's own `$ref`, renamed with the rest.
+ */
+export function pinRenamedMemberValues(node: Schema, identifiers: ReadonlyMap<string, string>) {
+  const { discriminator } = node
+  if (!isSchema(discriminator) || typeof discriminator.propertyName !== 'string') return node
+  const mapping = Object.entries(isRecord(discriminator.mapping) ? discriminator.mapping : {})
+  const mapped = new Set(
+    mapping.map(([, target]) =>
+      typeof target === 'string' ? mappingTargetKey(target) : undefined,
+    ),
+  )
+  // A mapping key is another schema's value, resolvable here or not, so a renamed member
+  // whose name spells it has no value of its own (#74, #150).
+  const taken = new Set(
+    mapping.flatMap(([value, target]) => (typeof target === 'string' ? [value] : [])),
+  )
+  const renamedKey = (member: unknown) => {
+    if (!isSchema(member) || typeof member.$ref !== 'string') return undefined
+    const key = componentSchemaKey(member.$ref)
+    if (key === undefined || mapped.has(key)) return undefined
+    return renamedIdentifier(key, identifiers) === undefined ? undefined : key
+  }
+  const pinned = [...listOf(node.oneOf), ...listOf(node.anyOf)].flatMap((member) => {
+    const key = renamedKey(member)
+    return key === undefined || taken.has(key) || !isSchema(member)
+      ? []
+      : [[key, member.$ref] as const]
+  })
+  // Wrapped in `allOf`, it is no `$ref` the discriminator can read a value from.
+  const unconstrained = (members: unknown): readonly unknown[] =>
+    listOf(members).map((member: unknown) => {
+      const key = renamedKey(member)
+      return key !== undefined && taken.has(key) ? { allOf: [member] } : member
+    })
+  const oneOf = unconstrained(node.oneOf)
+  const anyOf = unconstrained(node.anyOf)
+  const isWrapped =
+    listOf(oneOf).some((member, index) => member !== listOf(node.oneOf)[index]) ||
+    listOf(anyOf).some((member, index) => member !== listOf(node.anyOf)[index])
+  if (pinned.length === 0 && !isWrapped) return node
+  const entries: [string, unknown][] = Object.entries(node)
+  if (Array.isArray(node.oneOf)) entries.push(['oneOf', oneOf])
+  if (Array.isArray(node.anyOf)) entries.push(['anyOf', anyOf])
+  entries.push([
+    'discriminator',
+    { ...discriminator, mapping: Object.fromEntries([...mapping, ...pinned]) },
+  ])
+  const next: unknown = Object.fromEntries(entries)
+  return isSchema(next) ? next : node
 }
